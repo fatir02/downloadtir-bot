@@ -1,0 +1,429 @@
+@import "@fontsource/press-start-2p/400.css";
+@import "@fontsource/vt323/400.css";
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: var(--font-inter);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+:root {
+  --font-inter: "VT323", monospace;
+  --radius: 0.3rem;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.57 0.24 286);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  /* Status colours (not part of the shadcn base palette): positive, attention, informational */
+  --success: oklch(0.627 0.194 149.214);
+  --success-foreground: oklch(0.985 0 0);
+  --warning: oklch(0.705 0.213 47.604);
+  --warning-foreground: oklch(0.985 0 0);
+  --info: oklch(0.546 0.245 262.881);
+  --info-foreground: oklch(0.985 0 0);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --chart-1: oklch(0.646 0.222 41.116);
+  --chart-2: oklch(0.6 0.118 184.704);
+  --chart-3: oklch(0.398 0.07 227.392);
+  --chart-4: oklch(0.828 0.189 84.429);
+  --chart-5: oklch(0.769 0.188 70.08);
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.57 0.24 286);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+}
+
+.dark {
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.72 0.18 286);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --success: oklch(0.792 0.209 151.711);
+  --success-foreground: oklch(0.205 0 0);
+  --warning: oklch(0.75 0.183 55.934);
+  --warning-foreground: oklch(0.205 0 0);
+  --info: oklch(0.707 0.165 254.624);
+  --info-foreground: oklch(0.205 0 0);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+  --chart-1: oklch(0.488 0.243 264.376);
+  --chart-2: oklch(0.696 0.17 162.48);
+  --chart-3: oklch(0.769 0.188 70.08);
+  --chart-4: oklch(0.627 0.265 303.9);
+  --chart-5: oklch(0.645 0.246 16.439);
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.556 0 0);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground font-sans;
+    font-family: var(--font-inter);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+/* Ensure consistent font rendering across different DPI levels */
+@media (-webkit-min-device-pixel-ratio: 1.5), (min-resolution: 144dpi) {
+  body {
+    -webkit-font-smoothing: subpixel-antialiased;
+  }
+}
+
+/* Fix for sidebar "none" mode height issue */
+.sidebar-none-mode [data-slot="sidebar"] {
+  height: 100vh !important;
+  min-height: 100vh !important;
+}
+
+/* Fix for right-side inset variant support */
+@media (min-width: 768px) {
+  /* Right sidebar inset variant - margin adjustments */
+  [data-side="right"][data-variant="inset"] ~ [data-slot="sidebar-inset"] {
+    margin-right: 0 !important;
+  }
+
+  /* Right sidebar inset variant - collapsed state margin */
+  [data-side="right"][data-variant="inset"][data-state="collapsed"]
+    ~ [data-slot="sidebar-inset"] {
+    margin-right: 0.5rem !important;
+  }
+}
+
+/* Smooth scrolling for the entire page */
+html {
+  scroll-behavior: smooth;
+}
+
+/* Logo carousel animation */
+@keyframes logo-scroll {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-144rem); /* 12 items * 12rem = 144rem */
+  }
+}
+
+.animate-logo-scroll {
+  animation: logo-scroll 30s linear infinite;
+}
+
+.animate-logo-scroll:hover {
+  animation-play-state: paused;
+}
+
+/* Route progress bar (components/router/root-layout.tsx). Fades in after
+   150ms so fast navigations don't flash it. */
+@keyframes route-progress-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes route-progress-slide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(300%); }
+}
+.route-progress {
+  animation: route-progress-in 150ms ease-out 150ms both;
+}
+.route-progress-bar {
+  animation: route-progress-slide 1.1s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .route-progress-bar { animation: none; width: 100%; opacity: 0.6; }
+}
+
+/* DownloadTIR's original 8-bit adventure theme */
+.arcade-hero {
+  position: relative;
+  isolation: isolate;
+  color: #182b45;
+  background:
+    radial-gradient(circle at 82% 24%, #fff9c9 0 3.5rem, transparent 3.6rem),
+    linear-gradient(180deg, #77d9ff 0%, #c0f3ff 65%, #c4ef83 65%, #91db5b 100%);
+  border-color: #1c3854;
+  border-radius: 1.1rem;
+  box-shadow: 0 7px 0 #18324d, 0 14px 32px rgb(8 20 37 / 22%);
+}
+.arcade-hero::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: auto 0 0;
+  height: 2.2rem;
+  background: repeating-linear-gradient(90deg, #23944f 0 36px, #32aa59 36px 72px);
+  border-top: 5px solid #174f42;
+  border-radius: 0 0 0.8rem 0.8rem;
+}
+.arcade-hero::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  right: 9%;
+  bottom: 2.2rem;
+  width: 3.1rem;
+  height: 4.5rem;
+  background: linear-gradient(#cc7842 0 24%, #f1b65c 24% 30%, #cc7842 30% 56%, #f1b65c 56% 63%, #cc7842 63%);
+  border: 4px solid #603e3a;
+  box-shadow: 10px 8px 0 #744a3c;
+  image-rendering: pixelated;
+}
+.arcade-hero .arcade-copy { padding-bottom: 2.2rem; }
+.arcade-hero h2 { color: #162d4a; font-family: "VT323", monospace; font-size: clamp(2.6rem, 5vw, 4rem); line-height: 0.9; letter-spacing: 0.01em; }
+.arcade-hero p { color: #284c67; }
+.arcade-world-label { color: #173b57; font: 10px/1.7 "Press Start 2P", monospace; letter-spacing: .04em; }
+.arcade-cloud {
+  position: absolute;
+  top: 2rem;
+  right: 28%;
+  width: 4.5rem;
+  height: 1rem;
+  background: #fff;
+  box-shadow: 12px -10px 0 #fff, 24px 0 0 #fff, 12px 10px 0 #fff;
+  image-rendering: pixelated;
+  animation: arcade-cloud-drift 14s ease-in-out infinite alternate;
+}
+.arcade-coin {
+  position: absolute;
+  top: 28%;
+  right: 21%;
+  display: grid;
+  width: 2.5rem;
+  height: 2.5rem;
+  place-items: center;
+  border: 4px solid #a86115;
+  border-radius: 7px;
+  background: #ffd64c;
+  color: #8e4c10;
+  font: 16px "Press Start 2P", monospace;
+  box-shadow: inset 3px 0 #fff2a5, 4px 4px 0 #9b6b28;
+  animation: arcade-coin-float 2s ease-in-out infinite;
+}
+.arcade-stat { border: 2px solid #274365; box-shadow: 0 4px 0 #152b46; transition: transform 180ms ease, box-shadow 180ms ease; }
+.arcade-stat:hover { transform: translateY(-3px); box-shadow: 0 7px 0 #152b46; }
+@keyframes arcade-cloud-drift { from { transform: translateX(-12px); } to { transform: translateX(22px); } }
+@keyframes arcade-coin-float { 0%, 100% { transform: translateY(0) rotateY(0); } 50% { transform: translateY(-8px) rotateY(22deg); } }
+@media (prefers-reduced-motion: reduce) { .arcade-cloud, .arcade-coin { animation: none; } }
+/* Unified arcade skin for every DownloadTIR route */
+:root {
+  --arcade-ink: #1b3049;
+  --arcade-shadow: #b5c08c;
+  --font-inter: "VT323", monospace;
+  --background: #f4f0dc;
+  --foreground: #1b3049;
+  --card: #fffdf2;
+  --card-foreground: #1b3049;
+  --popover: #fffdf2;
+  --popover-foreground: #1b3049;
+  --primary: #f4bd42;
+  --primary-foreground: #1b3049;
+  --secondary: #e6f2c4;
+  --secondary-foreground: #1b3049;
+  --muted: #e9e8d6;
+  --muted-foreground: #536b76;
+  --accent: #c6f2a1;
+  --accent-foreground: #183b47;
+  --border: #aab994;
+  --input: #aab994;
+  --ring: #4da86c;
+  --sidebar: #1b3049;
+  --sidebar-foreground: #f4f0dc;
+  --sidebar-primary: #a8ec66;
+  --sidebar-primary-foreground: #1b3049;
+  --sidebar-accent: #2c4961;
+  --sidebar-accent-foreground: #fffdf2;
+  --sidebar-border: #3b5870;
+  --sidebar-ring: #a8ec66;
+}
+.dark {
+  --arcade-ink: #dce8c2;
+  --arcade-shadow: #091323;
+  --background: #0c1728;
+  --foreground: #e8edda;
+  --card: #14243a;
+  --card-foreground: #e8edda;
+  --popover: #14243a;
+  --popover-foreground: #e8edda;
+  --primary: #a8ec66;
+  --primary-foreground: #14243a;
+  --secondary: #263a50;
+  --secondary-foreground: #e8edda;
+  --muted: #1c3045;
+  --muted-foreground: #a1b4bb;
+  --accent: #28494c;
+  --accent-foreground: #e8edda;
+  --border: #34516a;
+  --input: #405d70;
+  --ring: #a8ec66;
+  --sidebar: #081323;
+  --sidebar-foreground: #e8edda;
+  --sidebar-primary: #a8ec66;
+  --sidebar-primary-foreground: #14243a;
+  --sidebar-accent: #172a40;
+  --sidebar-accent-foreground: #e8edda;
+  --sidebar-border: #273f57;
+  --sidebar-ring: #a8ec66;
+}
+html { background: var(--background); }
+body {
+  background-color: var(--background);
+  background-image: radial-gradient(#75915a24 1px, transparent 1px);
+  background-size: 12px 12px;
+  font-family: "VT323", monospace;
+  font-size: 19px;
+}
+[data-slot="sidebar-inset"] { background: var(--background); }
+[data-slot="sidebar"] { border-right: 2px solid var(--sidebar-border); }
+[data-slot="sidebar-menu-button"][data-active="true"] {
+  background: var(--sidebar-accent);
+  border: 1px solid var(--sidebar-primary);
+  box-shadow: inset 3px 0 var(--sidebar-primary);
+}
+[data-slot="sidebar-group-label"],
+[data-slot="sidebar-menu-button"],
+[data-slot="sidebar-footer"] { font-family: "VT323", monospace; font-size: 20px; }
+[data-slot="sidebar-inset"] > header {
+  background: color-mix(in srgb, var(--background) 90%, transparent);
+  backdrop-filter: blur(12px);
+  border-bottom: 2px solid var(--border);
+}
+[data-slot="card"] {
+  border: 2px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 4px 0 var(--arcade-shadow);
+}
+[data-slot="card-title"] { font: 12px/1.8 "Press Start 2P", monospace; letter-spacing: 0; }
+[data-slot="card-description"],
+[data-slot="card-content"],
+[data-slot="input"],
+[data-slot="button"],
+[data-slot="badge"],
+[data-slot="tabs-trigger"],
+[data-slot="select-trigger"] { font-family: "VT323", monospace; font-size: 19px; }
+[data-slot="input"], textarea, select {
+  border-width: 2px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--card) 88%, var(--background));
+}
+[data-slot="button"][data-variant="default"],
+[data-slot="button"][data-variant="outline"],
+[data-slot="button"][data-variant="secondary"] {
+  border: 2px solid var(--arcade-ink);
+  border-radius: 4px;
+  box-shadow: 0 3px 0 var(--arcade-shadow);
+  transition: transform 140ms ease, box-shadow 140ms ease, filter 140ms ease;
+}
+[data-slot="button"][data-variant="default"]:hover:not(:disabled),
+[data-slot="button"][data-variant="outline"]:hover:not(:disabled),
+[data-slot="button"][data-variant="secondary"]:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 5px 0 var(--arcade-shadow);
+  filter: brightness(1.06);
+}
+[data-slot="button"][data-variant="default"]:active:not(:disabled),
+[data-slot="button"][data-variant="outline"]:active:not(:disabled),
+[data-slot="button"][data-variant="secondary"]:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--arcade-shadow);
+}
+h1, h3 { font-family: "Press Start 2P", monospace; }
+h1 { font-size: 13px !important; line-height: 1.9 !important; }
+h3 { font-size: 11px; line-height: 1.8; }
+.arcade-screen { animation: arcade-screen-in 280ms steps(5, end) both; }
+.arcade-hero h2 { font-family: "VT323", monospace; }
+@keyframes arcade-screen-in {
+  from { opacity: 0; transform: translateY(8px); clip-path: inset(12% 0 0); }
+  to { opacity: 1; transform: translateY(0); clip-path: inset(0); }
+}
+@media (max-width: 640px) {
+  body { font-size: 18px; }
+  [data-slot="card-title"] { font-size: 10px; }
+  .arcade-world-label { font-size: 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .arcade-screen { animation: none; }
+  [data-slot="button"] { transition: none !important; }
+}

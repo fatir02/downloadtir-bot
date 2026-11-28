@@ -1,0 +1,43 @@
+# Credentials and local configuration
+.env
+.env.*
+!.env.example
+
+# Python runtime and generated files
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.log
+
+# Local downloads, preview jobs, and user history
+downloads/
+stats.json
+
+# Local media tools (Windows executables and tunnel binaries)
+bin/
+
+# Unused parts of the upstream UI template; only its Vite app is included.
+dashboard-ui/.editorconfig
+dashboard-ui/.gitattributes
+dashboard-ui/.github/
+dashboard-ui/.gitignore
+dashboard-ui/.nvmrc
+dashboard-ui/.prettierignore
+dashboard-ui/.prettierrc
+dashboard-ui/CHANGELOG.md
+dashboard-ui/README.md
+dashboard-ui/docs/
+dashboard-ui/nextjs-version/
+
+# Frontend dependencies/build artifacts
+dashboard-ui/vite-version/node_modules/
+dashboard-ui/vite-version/dist/
+dashboard-ui/vite-version/.vercel/
+dashboard-ui/vite-version/src/**/*.md
+
+# Editor and OS metadata
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
