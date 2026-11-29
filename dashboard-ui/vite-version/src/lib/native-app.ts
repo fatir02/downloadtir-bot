@@ -13,7 +13,7 @@ type NativeMedia = {
 }
 
 type DownloadTIRBridge = {
-  identifyMusic(): Promise<void>
+  prepareAudio(options: { url: string }): Promise<{ path: string }>
   findRecording(options: { query: string }): Promise<{ title: string; url: string }>
   preview(options: { url: string }): Promise<{ title: string; previewUrl: string; thumbnailUrl: string; sourceUrl: string; platform: string; mediaType?: string }>
   download(options: { url: string; mode: string; platform?: string; saveToDrive?: boolean; mediaUrl?: string; title?: string }): Promise<{ items: NativeMedia[]; count: number }>

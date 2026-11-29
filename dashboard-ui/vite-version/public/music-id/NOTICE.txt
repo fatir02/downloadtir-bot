@@ -1,0 +1,1 @@
+vibra by BayernMuller, GPL-3.0. Source and build instructions: https://github.com/BayernMuller/vibra/tree/59cfe94a6408c7d5642cc6c617044c3176bf3498/js . WASM and JS binaries from the project's live-demo distribution.

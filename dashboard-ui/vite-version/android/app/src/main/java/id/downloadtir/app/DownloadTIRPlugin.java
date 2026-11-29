@@ -86,18 +86,6 @@ public class DownloadTIRPlugin extends Plugin {
     }
 
     @PluginMethod
-    public void identifyMusic(PluginCall call) {
-        Intent intent = new Intent("com.google.android.googlequicksearchbox.MUSIC_SEARCH");
-        intent.setPackage("com.google.android.googlequicksearchbox");
-        try {
-            getActivity().startActivity(intent);
-            call.resolve();
-        } catch (RuntimeException unavailable) {
-            call.reject("Pencarian suara Google belum tersedia di HP ini.");
-        }
-    }
-
-    @PluginMethod
     public void findRecording(PluginCall call) {
         String query = call.getString("query", "").trim();
         if (query.isEmpty() || query.length() > 500) { call.reject("Judul atau artis tidak valid."); return; }
@@ -115,6 +103,39 @@ public class DownloadTIRPlugin extends Plugin {
             } catch (Exception error) {
                 call.reject("Rekaman YouTube belum ditemukan. Periksa koneksi atau coba lagi.");
             }
+        });
+    }
+
+    @PluginMethod
+    public void prepareAudio(PluginCall call) {
+        String url = call.getString("url", "");
+        if (!validUrl(url)) { call.reject("Tautan audio tidak valid."); return; }
+        worker.execute(() -> {
+            File root = new File(getContext().getCacheDir(), "listen-v2");
+            File folder = new File(root, UUID.nameUUIDFromBytes(url.getBytes(StandardCharsets.UTF_8)).toString());
+            try {
+                File[] cached = folder.listFiles(file -> file.isFile() && file.getName().matches(".+\\.(m4a|mp4|webm|opus)") && file.length() > 0);
+                if (cached != null && cached.length == 1) {
+                    folder.setLastModified(System.currentTimeMillis());
+                    call.resolve(new JSObject().put("path", cached[0].getAbsolutePath()));
+                    return;
+                }
+                File[] previous = root.listFiles(File::isDirectory);
+                if (previous != null && previous.length >= 5) {
+                    java.util.Arrays.sort(previous, java.util.Comparator.comparingLong(File::lastModified));
+                    for (int i = 0; i <= previous.length - 5; i++) deleteTree(previous[i]);
+                }
+                deleteTree(folder);
+                if (!folder.mkdirs()) throw new Exception();
+                YoutubeDLRequest request = new YoutubeDLRequest(url);
+                request.addOption("--no-playlist");
+                request.addOption("-f", "bestaudio[ext=m4a]/bestaudio/best");
+                request.addOption("-o", new File(folder, "%(id)s.%(ext)s").getAbsolutePath());
+                YoutubeDL.getInstance().execute(request);
+                File[] files = folder.listFiles(file -> file.isFile() && file.length() > 0 && !file.getName().endsWith(".part"));
+                if (files == null || files.length != 1) throw new Exception();
+                call.resolve(new JSObject().put("path", files[0].getAbsolutePath()));
+            } catch (Exception error) { call.reject("Pratinjau audio belum bisa dimuat. Coba lagi."); }
         });
     }
 
@@ -182,7 +203,7 @@ public class DownloadTIRPlugin extends Plugin {
                     String output = new File(workDir, "%(title).180B.%(ext)s").getAbsolutePath();
                     YoutubeDLRequest request = new YoutubeDLRequest(url);
                     request.addOption("--yes-playlist");
-                    request.addOption("--playlist-end", "50");
+                    request.addOption("--playlist-end", "100");
                     request.addOption("--no-mtime");
                     request.addOption("-o", output);
                     if ("audio".equalsIgnoreCase(mode)) {

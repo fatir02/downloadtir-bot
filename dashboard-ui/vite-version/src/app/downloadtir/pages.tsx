@@ -1,5 +1,7 @@
-import { CapacitorHttp } from "@capacitor/core"
-import { useEffect, useState } from "react"
+import { identifySong } from "@/lib/identify-song"
+import { SongPlayer } from "./song-player"
+import { Capacitor, CapacitorHttp } from "@capacitor/core"
+import { useEffect, useRef, useState } from "react"
 
 import { Activity, Battery, Camera, CloudDownload, Clock3, Download, Eye, EyeOff, FileAudio, FileVideo, FolderOpen, HardDrive, History, LaptopMinimal, Link2, LoaderCircle, LockKeyhole, Monitor, Music2, Play, RefreshCw, Search, Smartphone, Trash2, UsersRound, Video, Volume2, VolumeX, Wifi } from "lucide-react"
 
@@ -145,6 +147,24 @@ export function DashboardPage() {
 type SongHit = { trackName: string; artistName: string; collectionName?: string; previewUrl?: string }
 
 function SongFinderCard({ match, disabled }: { match: (q:string)=>void; disabled:boolean }) {
+  const listener = useRef<AbortController | null>(null)
+  const [listening, setListening] = useState(false)
+  useEffect(() => () => listener.current?.abort(), [])
+  async function recognize() {
+    if (listener.current) { listener.current.abort(); return }
+    const session = new AbortController()
+    listener.current = session
+    setListening(true)
+    setMessage("Mendengarkan musik selama 8 detik...")
+    try {
+      const title = await identifySong(session.signal, () => setMessage("Mencocokkan sidik audio..."))
+      setMessage("Lagu dikenali: " + title)
+      await match(title)
+    } catch (error) {
+      if (session.signal.aborted) setMessage("Pengenalan dibatalkan.")
+      else setMessage(error instanceof Error && error.name === "NotAllowedError" ? "Izinkan mikrofon untuk mengenali lagu." : error instanceof Error ? error.message : "Lagu belum dikenali.")
+    } finally { listener.current = null; setListening(false) }
+  }
   const [query, setQuery] = useState("")
   const [hits, setHits] = useState<SongHit[]>([])
   const [busy, setBusy] = useState(false)
@@ -181,7 +201,7 @@ function SongFinderCard({ match, disabled }: { match: (q:string)=>void; disabled
     }
   }
 
-  return <Card><CardHeader><CardTitle className="flex items-center gap-2"><Music2 className="size-5 text-primary"/> Cari lagu dari judul atau lirik</CardTitle><CardDescription>Ketik nama lagu, artis, atau beberapa kata lirik. Pencarian ini bisa dipakai publik dan admin tanpa laptop.</CardDescription></CardHeader><CardContent className="space-y-3"><form className="flex gap-2" onSubmit={search}><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Judul, artis, atau potongan lirik…"/><Button type="submit" disabled={busy}>{busy ? <LoaderCircle className="size-4 animate-spin"/> : <Search className="size-4"/>}<span className="sr-only">Cari lagu</span></Button></form>{message ? <p className="text-sm text-muted-foreground" role="status">{message}</p> : null}{hits.length ? <div className="space-y-3">{hits.map((hit, index) => { const term = `${hit.trackName} ${hit.artistName}`; return <div className="space-y-2 rounded-xl border p-3" key={`${term}-${index}`}><div className="min-w-0"><p className="truncate font-semibold">{hit.trackName}</p><p className="truncate text-sm text-muted-foreground">{hit.artistName}{hit.collectionName ? ` · ${hit.collectionName}` : ""}</p></div>{hit.previewUrl ? <audio className="w-full" controls preload="metadata" src={hit.previewUrl}/> : <p>Cuplikan katalog belum tersedia.</p>}<div className="flex flex-wrap gap-2">{isNativeApp && <Button disabled={disabled} onClick={() => match(term)}>Cari rekaman MP3</Button>}<a className="inline-flex min-h-9 items-center rounded-lg border px-3 text-sm" href={`https://www.youtube.com/results?search_query=${encodeURIComponent(term)}`} target="_blank" rel="noreferrer">Cari di YouTube</a><a className="inline-flex min-h-9 items-center rounded-lg border px-3 text-sm" href={`https://open.spotify.com/search/${encodeURIComponent(term)}`} target="_blank" rel="noreferrer">Cari di Spotify</a></div></div> })}</div> : null}{isNativeApp && <Button variant="outline" onClick={() => void nativeApp.identifyMusic().catch(() => setMessage("Pengenal lagu Google belum tersedia."))}>Kenali suara dengan Google</Button>}</CardContent></Card>
+  return <Card><CardHeader><CardTitle className="flex items-center gap-2"><Music2 className="size-5 text-primary"/> Cari lagu dari judul atau lirik</CardTitle><CardDescription>Ketik nama lagu, artis, atau beberapa kata lirik. Pencarian ini bisa dipakai publik dan admin tanpa laptop.</CardDescription></CardHeader><CardContent className="space-y-3"><form className="flex gap-2" onSubmit={search}><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Judul, artis, atau potongan lirik…"/><Button type="submit" disabled={busy}>{busy ? <LoaderCircle className="size-4 animate-spin"/> : <Search className="size-4"/>}<span className="sr-only">Cari lagu</span></Button></form>{message ? <p className="text-sm text-muted-foreground" role="status">{message}</p> : null}{hits.length ? <div className="space-y-3">{hits.map((hit, index) => { const term = `${hit.trackName} ${hit.artistName}`; return <div className="space-y-2 rounded-xl border p-3" key={`${term}-${index}`}><div className="min-w-0"><p className="truncate font-semibold">{hit.trackName}</p><p className="truncate text-sm text-muted-foreground">{hit.artistName}{hit.collectionName ? ` · ${hit.collectionName}` : ""}</p></div>{hit.previewUrl ? <SongPlayer key={hit.previewUrl} src={hit.previewUrl}/> : <p>Cuplikan katalog belum tersedia.</p>}<div className="flex flex-wrap gap-2">{isNativeApp && <Button disabled={disabled} onClick={() => match(term)}>Cari rekaman MP3</Button>}<a className="inline-flex min-h-9 items-center rounded-lg border px-3 text-sm" href={`https://www.youtube.com/results?search_query=${encodeURIComponent(term)}`} target="_blank" rel="noreferrer">Cari di YouTube</a><a className="inline-flex min-h-9 items-center rounded-lg border px-3 text-sm" href={`https://open.spotify.com/search/${encodeURIComponent(term)}`} target="_blank" rel="noreferrer">Cari di Spotify</a></div></div> })}</div> : null}{isNativeApp && <Button variant="outline" disabled={disabled} onClick={() => void recognize()}>{listening ? "Batalkan" : "Kenali musik lewat mikrofon"}</Button>}</CardContent></Card>
 }
 
 export function DownloadsPage() {
@@ -204,6 +224,17 @@ export function DownloadsPage() {
   }, [])
 
   const [tracks, setTracks] = useState<string[]>([])
+  const [clips, setClips] = useState<Record<string,string>>({})
+  const [playing, setPlaying] = useState<number | null>(null)
+  const [preparing, setPreparing] = useState("")
+  const matches = useRef(new Map<string, { title: string; url: string }>())
+  async function findMatch(query: string) {
+    const cached = matches.current.get(query)
+    if (cached) return cached
+    const hit = await nativeApp.findRecording({query})
+    matches.current.set(query, hit)
+    return hit
+  }
   async function savePlaylist() {
     setBusy(true)
     const remaining: string[] = []
@@ -212,7 +243,7 @@ export function DownloadsPage() {
       for (const [index, track] of tracks.entries()) {
         setMessage("Mencocokkan " + (index + 1) + "/" + tracks.length + " · " + track)
         try {
-          const hit = await nativeApp.findRecording({ query: track })
+          const hit = await findMatch(track)
           const result = await nativeApp.download({ url: hit.url, mode: "audio", saveToDrive: adminAuthenticated && saveToDrive })
           saved += result.count
         } catch { remaining.push(track) }
@@ -224,16 +255,21 @@ export function DownloadsPage() {
   }
 
   async function matchRecording(query: string) {
+    setPreparing(query)
     setBusy(true)
     setPreview(null)
     setMessage("Mencari rekaman " + query)
     try {
-      const hit = await nativeApp.findRecording({ query })
+      const hit = await findMatch(query)
+      setMessage("Menyiapkan audio " + hit.title)
+      const audio = await nativeApp.prepareAudio({ url: hit.url })
       setMode("audio")
-      setPreview({ filename: hit.title, mode: "audio", platform: "YouTube", media_type: "native", preview_url: "", download_url: "", source_url: hit.url })
-      setMessage("Periksa judul rekaman sebelum menyimpan MP3.")
+      setPreview({ filename: hit.title, mode: "audio", platform: "YouTube", media_type: "audio", preview_url: Capacitor.convertFileSrc(audio.path), download_url: "", source_url: hit.url })
+      setPlaying(null)
+      setMessage("Rekaman siap diputar di Hasil pratinjau.")
+      requestAnimationFrame(() => document.getElementById("recording-preview")?.scrollIntoView({block:"start"}))
     } catch (error) { setMessage(error instanceof Error ? error.message : "Rekaman belum ditemukan.") }
-    finally { setBusy(false) }
+    finally { setBusy(false); setPreparing("") }
   }
 
   async function submit(event: React.FormEvent) {
@@ -243,9 +279,18 @@ export function DownloadsPage() {
     setPreview(null)
     try {
       setTracks([])
+      setPlaying(null)
+      setClips({})
       const spotifyLink = /(?:open\.spotify\.com|spotify\.link)/i.test(url)
       const laptopApi = (window.localStorage.getItem("downloadtir:laptop-api") || "").replace(/\/+$/, "")
       if (isNativeApp && !spotifyLink) {
+        if (mode === "audio" && /^(www\.|m\.|music\.)?youtube\.com$|^youtu\.be$/.test(new URL(url).hostname)) {
+          const info = await nativeApp.preview({ url })
+          const audio = await nativeApp.prepareAudio({ url })
+          setPreview({ filename: info.title, mode, media_type: "audio", preview_url: Capacitor.convertFileSrc(audio.path), download_url: "", source_url: url, platform: info.platform })
+          setMessage("Rekaman siap diputar.")
+          return
+        }
         const info = await nativeApp.preview({ url })
         setPreview({ filename: info.title, mode, media_type: info.mediaType === "video" ? "video" : "native", preview_url: info.previewUrl, thumbnail_url: info.thumbnailUrl, download_url: "", source_url: info.sourceUrl, platform: info.platform })
         setMessage("Pratinjau siap. Pilih Simpan untuk menyimpan ke HP.")
@@ -259,10 +304,12 @@ export function DownloadsPage() {
         const entity = JSON.parse(doc.querySelector("#__NEXT_DATA__")?.textContent || "{}").props?.pageProps?.state?.data?.entity
         if (!entity) throw new Error("Spotify belum menampilkan data untuk tautan ini.")
         const songs: string[] = path[1] === "track" ? [[entity.title, entity.artists?.map((a: {name:string}) => a.name).join(", ")].filter(Boolean).join(" - ")] :
-          (entity.trackList || []).slice(0,50).map((t: {title:string; subtitle:string}) => [t.title, t.subtitle].filter(Boolean).join(" - "))
+          (entity.trackList || []).slice(0,100).map((t: {title:string; subtitle:string}) => [t.title, t.subtitle].filter(Boolean).join(" - "))
         if (!songs.length) throw new Error("Daftar lagu publik belum tersedia.")
-        setTracks(songs.length > 1 ? songs : [])
-        if (songs.length === 1) await matchRecording(songs[0])
+        const sources = path[1] === "track" ? [entity] : entity.trackList
+        setClips(Object.fromEntries(songs.map((song,index) => [song, sources[index]?.audioPreview?.url || ""])))
+        setTracks(songs.length > 1 || sources[0]?.audioPreview?.url ? songs : [])
+        if (songs.length === 1 && !sources[0]?.audioPreview?.url) await matchRecording(songs[0])
         else setMessage("Pilih lagu untuk mencari rekaman MP3.")
         return
       }
@@ -315,7 +362,16 @@ export function DownloadsPage() {
     }
   }
 
-  return <BaseLayout publicMode title="Unduh" description="Unduh media publik tanpa login, lalu simpan langsung ke perangkat."><div className="grid gap-5 xl:grid-cols-[1.4fr_1fr]"><div className="space-y-5"><SongFinderCard disabled={busy} match={matchRecording}/><Card><CardHeader><CardTitle className="flex items-center gap-2"><CloudDownload className="size-5 text-primary"/> Tautan baru</CardTitle><CardDescription>Spotify, YouTube, TikTok, Instagram, Threads, X, dan tautan video.</CardDescription></CardHeader><CardContent><form className="space-y-4" onSubmit={submit}>{adminAuthenticated && isNativeApp ? <div className="rounded-xl border p-3"><p className="mb-2 text-sm font-medium">Penyimpanan admin</p><div className="flex gap-2"><Button type="button" size="sm" variant={!saveToDrive?"default":"outline"} onClick={()=>setSaveToDrive(false)}>Perangkat HP</Button><Button type="button" size="sm" variant={saveToDrive?"default":"outline"} onClick={()=>setSaveToDrive(true)}>Google Drive</Button></div>{saveToDrive ? <div className="mt-3 space-y-2"><p className="text-xs text-muted-foreground">{driveFolderConfigured ? "Folder Drive sudah dipilih. File admin akan disimpan di sana." : "Pilih folder Google Drive. Pastikan aplikasi Drive sudah terpasang dan akun sudah masuk."}</p><Button type="button" size="sm" variant="outline" onClick={async()=>{try{await nativeApp.chooseDriveFolder();setDriveFolderConfigured(true);setMessage("Folder Google Drive tersambung untuk unduhan admin.")}catch(error){setMessage(error instanceof Error?error.message:"Gagal memilih folder Google Drive.")}}}>Pilih folder Drive</Button></div>:null}</div>:null}<Input value={url} onChange={e => setUrl(e.target.value)} placeholder="Tempel tautan di sini…" type="url" required className="h-12 rounded-xl"/><div className="flex flex-wrap gap-2">{[["audio","Audio MP3"],["video","Video"]].map(([id,label])=><Button key={id} type="button" variant={mode===id?"default":"outline"} onClick={()=>setMode(id)} className="rounded-xl">{label}</Button>)}</div><Button type="submit" disabled={busy} className="w-full rounded-xl" size="lg">{busy?<><LoaderCircle className="mr-2 size-4 animate-spin"/> Memproses…</>:<><Link2 className="mr-2 size-4"/> Cari pratinjau</>}</Button>{message&&<p className="text-sm text-muted-foreground" role="status">{message}</p>}</form></CardContent></Card>{tracks.length > 0 && <Card><CardHeader><CardTitle>Playlist ({tracks.length})</CardTitle></CardHeader><CardContent className="grid gap-2"><Button disabled={busy || (saveToDrive && !driveFolderConfigured)} onClick={() => void savePlaylist()}>Simpan daftar MP3 {saveToDrive ? "ke Drive" : "ke HP"}</Button>{tracks.map((track,index) => <Button disabled={busy} key={index} variant="outline" onClick={() => void matchRecording(track)}>{track}</Button>)}</CardContent></Card>}{preview&&<Card><CardHeader><CardTitle className="flex items-center gap-2"><Play className="size-5 text-primary"/> Hasil pratinjau {preview.files && preview.files.length > 1 ? `· ${preview.files.length} lagu` : ""}</CardTitle><CardDescription className="break-all">{preview.filename}</CardDescription></CardHeader><CardContent className="space-y-4">{preview.media_type === "native" ? <div className="space-y-3 rounded-xl border bg-card p-4">{preview.thumbnail_url ? <img className="max-h-64 w-full rounded-lg object-cover" alt={`Sampul ${preview.filename}`} src={preview.thumbnail_url} referrerPolicy="no-referrer"/> : null}<p className="text-sm font-medium">{preview.platform} · {mode === "audio" ? "Audio MP3" : "Video"}</p><p className="break-all text-xs text-muted-foreground">{preview.source_url}</p><p className="text-sm text-muted-foreground">Periksa judul dan gambar ini sebelum menyimpan.</p></div> : <div className="space-y-3">{preview.media_type === "audio" ? <audio className="w-full" controls preload="metadata" src={preview.preview_url}/> : preview.media_type === "image" ? <img className="max-h-[65vh] w-full object-contain" alt={preview.filename} src={preview.preview_url}/> : <video className="max-h-[65vh] w-full" controls playsInline preload="metadata" src={preview.preview_url}/>} {preview.files && preview.files.length > 1 ? <div className="max-h-56 overflow-auto rounded-xl border p-3 text-sm"><p className="mb-2 font-medium">Isi playlist · {preview.files.length} lagu</p>{preview.files.map((file,index)=><p key={`${file.filename}-${index}`} className="truncate py-1 text-muted-foreground">{index+1}. {file.filename}</p>)}</div> : null}</div>}{isNativeApp ? <Button type="button" disabled={busy || (preview.platform === "Spotify" && !preview.download_url) || (saveToDrive && adminAuthenticated && !driveFolderConfigured)} className="w-full" onClick={savePreview}><Download className="mr-2 size-4"/> Simpan {preview.platform === "Spotify" && preview.files?.length ? `${preview.files.length} lagu` : "hasil"} {adminAuthenticated && saveToDrive ? "ke Google Drive" : "ke HP"}</Button> : <a className="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-primary px-4 py-2 text-sm font-medium text-primary-foreground" href={preview.download_url} download={preview.filename}><Download className="mr-2 size-4"/> Unduh ke perangkat ini</a>}<p className="text-xs text-muted-foreground">{preview.platform === "Spotify" ? "Bot laptop memakai SpotDL untuk mencocokkan track. Hubungan laptop diperlukan selama proses." : isNativeApp ? adminAuthenticated && saveToDrive ? "File admin akan disimpan pada folder Drive yang dipilih." : "File publik disimpan di HP; video dan foto juga tampil di Galeri." : "Di HP, file masuk ke folder Unduhan browser. Hasil tersedia juga di Koleksi server."}</p></CardContent></Card>}</div><Card><CardHeader><CardTitle>Alur unduhan</CardTitle><CardDescription>{isNativeApp ? "Tautan media diproses di HP. Judul Spotify dicocokkan dengan rekaman YouTube." : "Laptop perlu online untuk menyiapkan media."}</CardDescription></CardHeader><CardContent className="space-y-4 text-sm"><div className="flex gap-3"><span className="grid size-7 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">1</span><p>Tempel tautan dan pilih audio atau video.</p></div><div className="flex gap-3"><span className="grid size-7 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">2</span><p>Pratinjau muncul di bawah form sebelum disimpan.</p></div><div className="flex gap-3"><span className="grid size-7 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">3</span><p>{isNativeApp ? "Simpan file di HP; video dan foto terdaftar di Galeri." : "Unduh ke perangkat ini; hasilnya tercatat di koleksi server."}</p></div></CardContent></Card></div></BaseLayout>
+  return <BaseLayout publicMode title="Unduh" description="Unduh media publik tanpa login, lalu simpan langsung ke perangkat."><div className="grid min-w-0 grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]"><div className="min-w-0 space-y-5 [overflow-wrap:anywhere]"><SongFinderCard disabled={busy} match={matchRecording}/><Card><CardHeader><CardTitle className="flex items-center gap-2"><CloudDownload className="size-5 text-primary"/> Tautan baru</CardTitle><CardDescription>Spotify, YouTube, TikTok, Instagram, Threads, X, dan tautan video.</CardDescription></CardHeader><CardContent><form className="space-y-4" onSubmit={submit}>{adminAuthenticated && isNativeApp ? <div className="rounded-xl border p-3"><p className="mb-2 text-sm font-medium">Penyimpanan admin</p><div className="flex gap-2"><Button type="button" size="sm" variant={!saveToDrive?"default":"outline"} onClick={()=>setSaveToDrive(false)}>Perangkat HP</Button><Button type="button" size="sm" variant={saveToDrive?"default":"outline"} onClick={()=>setSaveToDrive(true)}>Google Drive</Button></div>{saveToDrive ? <div className="mt-3 space-y-2"><p className="text-xs text-muted-foreground">{driveFolderConfigured ? "Folder Drive sudah dipilih. File admin akan disimpan di sana." : "Pilih folder Google Drive. Pastikan aplikasi Drive sudah terpasang dan akun sudah masuk."}</p><Button type="button" size="sm" variant="outline" onClick={async()=>{try{await nativeApp.chooseDriveFolder();setDriveFolderConfigured(true);setMessage("Folder Google Drive tersambung untuk unduhan admin.")}catch(error){setMessage(error instanceof Error?error.message:"Gagal memilih folder Google Drive.")}}}>Pilih folder Drive</Button></div>:null}</div>:null}<Input value={url} onChange={e => setUrl(e.target.value)} placeholder="Tempel tautan di sini…" type="url" required className="h-12 rounded-xl"/><div className="flex flex-wrap gap-2">{[["audio","Audio MP3"],["video","Video"]].map(([id,label])=><Button key={id} type="button" variant={mode===id?"default":"outline"} onClick={()=>setMode(id)} className="rounded-xl">{label}</Button>)}</div><Button type="submit" disabled={busy} className="w-full rounded-xl" size="lg">{busy?<><LoaderCircle className="mr-2 size-4 animate-spin"/> Memproses…</>:<><Link2 className="mr-2 size-4"/> Cari pratinjau</>}</Button>{message&&<p className="text-sm text-muted-foreground" role="status">{message}</p>}</form></CardContent></Card>{tracks.length > 0 && <Card><CardHeader><CardTitle>Playlist ({tracks.length})</CardTitle></CardHeader><CardContent className="grid min-w-0 grid-cols-1 gap-2"><Button disabled={busy || (saveToDrive && !driveFolderConfigured)} onClick={() => void savePlaylist()}>Simpan daftar MP3 {saveToDrive ? "ke Drive" : "ke HP"}</Button>{tracks.map((track,index) => (
+        <div key={index} className="min-w-0 space-y-2 rounded-lg border p-3">
+          <p className="break-words font-medium">{track}</p>
+          {playing === index && clips[track] && <SongPlayer key={track} autoPlay src={clips[track]} onError={() => setClips(current => ({...current,[track]:""}))}/>}
+          <div className="flex flex-wrap gap-2">
+            {clips[track] && <Button variant="outline" onClick={() => setPlaying(playing === index ? null : index)}>{playing === index ? "Tutup cuplikan" : "Putar cuplikan"}</Button>}
+            <Button variant="outline" disabled={busy} onClick={() => { setPlaying(null); void matchRecording(track) }}>{preparing === track ? "Menyiapkan audio..." : "Dengarkan versi MP3"}</Button>
+          </div>
+        </div>
+      ))}</CardContent></Card>}{preview&&<Card id="recording-preview"><CardHeader><CardTitle className="flex items-center gap-2"><Play className="size-5 text-primary"/> Hasil pratinjau {preview.files && preview.files.length > 1 ? `· ${preview.files.length} lagu` : ""}</CardTitle><CardDescription className="break-all">{preview.filename}</CardDescription></CardHeader><CardContent className="space-y-4">{preview.media_type === "native" ? <div className="space-y-3 rounded-xl border bg-card p-4">{preview.thumbnail_url ? <img className="max-h-64 w-full rounded-lg object-cover" alt={`Sampul ${preview.filename}`} src={preview.thumbnail_url} referrerPolicy="no-referrer"/> : null}<p className="text-sm font-medium">{preview.platform} · {mode === "audio" ? "Audio MP3" : "Video"}</p><p className="break-all text-xs text-muted-foreground">{preview.source_url}</p><p className="text-sm text-muted-foreground">Periksa judul dan gambar ini sebelum menyimpan.</p></div> : <div className="space-y-3">{preview.media_type === "audio" ? <SongPlayer key={preview.preview_url} src={preview.preview_url} autoPlay={isNativeApp}/> : preview.media_type === "image" ? <img className="max-h-[65vh] w-full object-contain" alt={preview.filename} src={preview.preview_url}/> : <video className="max-h-[65vh] w-full" controls playsInline preload="metadata" src={preview.preview_url}/>} {preview.files && preview.files.length > 1 ? <div className="max-h-56 overflow-auto rounded-xl border p-3 text-sm"><p className="mb-2 font-medium">Isi playlist · {preview.files.length} lagu</p>{preview.files.map((file,index)=><p key={`${file.filename}-${index}`} className="truncate py-1 text-muted-foreground">{index+1}. {file.filename}</p>)}</div> : null}</div>}{isNativeApp ? <Button type="button" disabled={busy || (preview.platform === "Spotify" && !preview.download_url) || (saveToDrive && adminAuthenticated && !driveFolderConfigured)} className="w-full" onClick={savePreview}><Download className="mr-2 size-4"/> Simpan {preview.platform === "Spotify" && preview.files?.length ? `${preview.files.length} lagu` : "hasil"} {adminAuthenticated && saveToDrive ? "ke Google Drive" : "ke HP"}</Button> : <a className="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-primary px-4 py-2 text-sm font-medium text-primary-foreground" href={preview.download_url} download={preview.filename}><Download className="mr-2 size-4"/> Unduh ke perangkat ini</a>}<p className="text-xs text-muted-foreground">{preview.platform === "Spotify" ? "Bot laptop memakai SpotDL untuk mencocokkan track. Hubungan laptop diperlukan selama proses." : isNativeApp ? adminAuthenticated && saveToDrive ? "File admin akan disimpan pada folder Drive yang dipilih." : "File publik disimpan di HP; video dan foto juga tampil di Galeri." : "Di HP, file masuk ke folder Unduhan browser. Hasil tersedia juga di Koleksi server."}</p></CardContent></Card>}</div><Card><CardHeader><CardTitle>Alur unduhan</CardTitle><CardDescription>{isNativeApp ? "Tautan media diproses di HP. Judul Spotify dicocokkan dengan rekaman YouTube." : "Laptop perlu online untuk menyiapkan media."}</CardDescription></CardHeader><CardContent className="space-y-4 text-sm"><div className="flex gap-3"><span className="grid size-7 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">1</span><p>Tempel tautan dan pilih audio atau video.</p></div><div className="flex gap-3"><span className="grid size-7 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">2</span><p>Pratinjau muncul di bawah form sebelum disimpan.</p></div><div className="flex gap-3"><span className="grid size-7 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">3</span><p>{isNativeApp ? "Simpan file di HP; video dan foto terdaftar di Galeri." : "Unduh ke perangkat ini; hasilnya tercatat di koleksi server."}</p></div></CardContent></Card></div></BaseLayout>
 
 }
 
