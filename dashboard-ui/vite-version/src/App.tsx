@@ -2,7 +2,7 @@ import { createBrowserRouter, RouterProvider } from "react-router-dom"
 import { ThemeProvider } from "@/components/theme-provider"
 import { SidebarConfigProvider } from "@/contexts/sidebar-context"
 import { Toaster } from "@/components/ui/toast"
-import { RootFallback, RootLayout } from "@/components/router/root-layout"
+import { RootFallback, RootLayout, RouteErrorPage } from "@/components/router/root-layout"
 import { routes } from "@/config/routes"
 import { useEffect } from "react"
 import { initGTM } from "@/utils/analytics"
@@ -14,6 +14,7 @@ const router = createBrowserRouter(
   [
     {
       element: <RootLayout />,
+      errorElement: <RouteErrorPage />,
       HydrateFallback: RootFallback,
       children: routes,
     },

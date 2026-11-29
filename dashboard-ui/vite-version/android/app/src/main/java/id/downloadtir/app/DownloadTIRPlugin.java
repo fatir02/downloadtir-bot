@@ -34,6 +34,8 @@ import com.yausername.ffmpeg.FFmpeg;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.UUID;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -146,6 +148,44 @@ public class DownloadTIRPlugin extends Plugin {
                 call.reject("Unduhan gagal: " + safeMessage(error));
             } finally {
                 deleteTree(workDir);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void importRemoteMedia(PluginCall call) {
+        String url = call.getString("url", "").trim();
+        String filename = new File(call.getString("filename", "media.mp3")).getName();
+        String category = call.getString("platform", "Spotify");
+        boolean saveToDrive = call.getBoolean("saveToDrive", false);
+        if (!validUrl(url) || filename.isEmpty()) { call.reject("Tautan hasil unduhan tidak valid."); return; }
+        worker.execute(() -> {
+            File temp = new File(getContext().getCacheDir(), "import-" + UUID.randomUUID() + "-" + filename);
+            HttpURLConnection connection = null;
+            try {
+                connection = (HttpURLConnection) new URL(url).openConnection();
+                connection.setConnectTimeout(20000);
+                connection.setReadTimeout(120000);
+                connection.setInstanceFollowRedirects(true);
+                connection.setRequestProperty("Accept", "audio/*,application/octet-stream,*/*");
+                int response = connection.getResponseCode();
+                if (response < 200 || response >= 300) throw new Exception("Bot laptop gagal mengirim file (HTTP " + response + ").");
+                try (java.io.InputStream input = connection.getInputStream(); OutputStream output = new java.io.FileOutputStream(temp)) {
+                    byte[] buffer = new byte[64 * 1024];
+                    int read;
+                    while ((read = input.read(buffer)) >= 0) output.write(buffer, 0, read);
+                }
+                if (temp.length() <= 0) throw new Exception("File hasil kosong.");
+                JSObject item = saveToDrive ? saveToDrive(temp, category, url) : saveMedia(temp, category, url);
+                saveItem(item);
+                JSObject result = new JSObject();
+                result.put("item", item);
+                call.resolve(result);
+            } catch (Exception error) {
+                call.reject("Gagal menyimpan hasil Spotify ke HP: " + safeMessage(error));
+            } finally {
+                if (connection != null) connection.disconnect();
+                temp.delete();
             }
         });
     }

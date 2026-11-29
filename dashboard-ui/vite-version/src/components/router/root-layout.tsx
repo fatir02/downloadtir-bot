@@ -1,4 +1,4 @@
-import { Outlet, useNavigation } from "react-router-dom"
+import { Link, Outlet, isRouteErrorResponse, useNavigation, useRouteError } from "react-router-dom"
 
 import { LoadingSpinner } from "@/components/ui/loading-spinner"
 
@@ -31,5 +31,22 @@ export function RootFallback() {
     <div className="flex min-h-svh items-center justify-center">
       <LoadingSpinner />
     </div>
+  )
+}
+
+/** Keep a route rendering failure inside the app instead of leaving a blank WebView. */
+export function RouteErrorPage() {
+  const error = useRouteError()
+  const message = isRouteErrorResponse(error)
+    ? `${error.status} ${error.statusText}`
+    : error instanceof Error ? error.message : "Terjadi kesalahan saat membuka halaman."
+  return (
+    <main className="flex min-h-svh items-center justify-center bg-background p-4 text-foreground">
+      <section className="w-full max-w-md space-y-3 rounded-2xl border bg-card p-6">
+        <h1 className="text-xl font-bold">Halaman tidak bisa dibuka</h1>
+        <p className="break-words text-sm text-muted-foreground">{message}</p>
+        <Link className="inline-flex min-h-10 items-center rounded-lg bg-primary px-4 text-sm text-primary-foreground" to="/downloads">Kembali ke Unduh</Link>
+      </section>
+    </main>
   )
 }

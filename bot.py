@@ -297,19 +297,18 @@ def _prepare_dashboard_preview(preview_id, url, mode, job_dir):
                 command += ["-f", "best[ext=mp4]/best"]
             command.append(url)
         result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=900, env=get_env_with_paths(), cwd=job_dir)
-        candidates = [os.path.join(job_dir, name) for name in os.listdir(job_dir) if os.path.isfile(os.path.join(job_dir, name)) and not name.endswith((".part", ".ytdl"))]
+        allowed = {".mp3", ".m4a", ".aac", ".wav", ".ogg", ".mp4", ".mkv", ".webm", ".mov", ".jpg", ".jpeg", ".png", ".webp"}
+        candidates = [os.path.join(job_dir, name) for name in os.listdir(job_dir) if os.path.isfile(os.path.join(job_dir, name)) and not name.endswith((".part", ".ytdl")) and os.path.splitext(name)[1].lower() in allowed and os.path.getsize(os.path.join(job_dir, name)) > 0]
         if result.returncode != 0 or not candidates:
             detail = (result.stderr or result.stdout or "Tidak ada media yang berhasil dibuat.").strip()
             raise RuntimeError(detail[-600:])
-        candidates.sort(key=os.path.getmtime, reverse=True)
+        candidates.sort(key=lambda candidate: (os.path.getmtime(candidate), os.path.basename(candidate).casefold()))
+        candidates = candidates[:PLAYLIST_MAX_ITEMS]
         path = candidates[0]
         extension = os.path.splitext(path)[1].lower()
-        allowed = {".mp3", ".m4a", ".aac", ".wav", ".ogg", ".mp4", ".mkv", ".webm", ".mov", ".jpg", ".jpeg", ".png", ".webp"}
-        if extension not in allowed or os.path.getsize(path) <= 0:
-            raise RuntimeError("Format hasil unduhan tidak didukung untuk pratinjau.")
         with _DASHBOARD_PREVIEW_LOCK:
             media_type = "image" if extension in {".jpg", ".jpeg", ".png", ".webp"} else "audio" if extension in {".mp3", ".m4a", ".aac", ".wav", ".ogg"} else "video"
-            _DASHBOARD_PREVIEWS[preview_id].update({"status": "ready", "path": path, "filename": os.path.basename(path), "media_type": media_type})
+            _DASHBOARD_PREVIEWS[preview_id].update({"status": "ready", "path": path, "paths": candidates, "filename": os.path.basename(path), "media_type": media_type})
     except Exception as error:
         log(f"Pratinjau unduhan panel gagal: {str(error)[:300]}")
         with _DASHBOARD_PREVIEW_LOCK:
@@ -1805,7 +1804,17 @@ class _MJPEGHandler(http.server.BaseHTTPRequestHandler):
             self._send_json({"ok": False, "error": "Pratinjau sudah kedaluwarsa. Buat ulang dari tautan."}, 404)
             return
         if data["status"] == "ready":
-            self._send_json({"ok": True, "status": "ready", "filename": data["filename"], "mode": data["mode"], "media_type": data.get("media_type", data["mode"]), "preview_url": f"/api/dashboard/preview/file?id={urllib.parse.quote(preview_id)}&inline=1", "download_url": f"/api/dashboard/preview/file?id={urllib.parse.quote(preview_id)}"})
+            files = data.get("paths") or [data.get("path", "")]
+            files = [path for path in files if path and os.path.isfile(path)][:PLAYLIST_MAX_ITEMS]
+            file_items = [{
+                "filename": os.path.basename(path),
+                "media_type": data.get("media_type", data["mode"]),
+                "size": os.path.getsize(path),
+                "preview_url": f"/api/dashboard/preview/file?id={urllib.parse.quote(preview_id)}&index={index}&inline=1",
+                "download_url": f"/api/dashboard/preview/file?id={urllib.parse.quote(preview_id)}&index={index}",
+            } for index, path in enumerate(files)]
+            first = file_items[0] if file_items else {}
+            self._send_json({"ok": True, "status": "ready", "filename": data["filename"], "mode": data["mode"], "media_type": data.get("media_type", data["mode"]), "preview_url": first.get("preview_url", ""), "download_url": first.get("download_url", ""), "files": file_items})
         elif data["status"] == "error":
             self._send_json({"ok": True, "status": "error", "error": data["error"]})
         else:
@@ -1815,7 +1824,12 @@ class _MJPEGHandler(http.server.BaseHTTPRequestHandler):
         preview_id = qs.get("id", [""])[0]
         with _DASHBOARD_PREVIEW_LOCK:
             job = dict(_DASHBOARD_PREVIEWS.get(preview_id) or {})
-        path = os.path.realpath(job.get("path", "")) if job.get("status") == "ready" else ""
+        paths = job.get("paths") or [job.get("path", "")]
+        try:
+            file_index = int(qs.get("index", ["0"])[0])
+        except (TypeError, ValueError):
+            file_index = 0
+        path = os.path.realpath(paths[file_index]) if job.get("status") == "ready" and 0 <= file_index < len(paths) else ""
         root = os.path.realpath(os.path.join(_DASHBOARD_PREVIEW_DIR, preview_id))
         try:
             if not path or os.path.commonpath((root, path)) != root or not os.path.isfile(path):
@@ -1828,7 +1842,7 @@ class _MJPEGHandler(http.server.BaseHTTPRequestHandler):
         inline = qs.get("inline", [""])[0] == "1"
         if not inline:
             try:
-                self._persist_public_preview(job, path)
+                self._persist_public_preview(job, path, file_index)
             except OSError as error:
                 log(f"Hasil publik gagal ditambahkan ke Koleksi: {error}")
         try:
@@ -1844,12 +1858,16 @@ class _MJPEGHandler(http.server.BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             media.close()
 
-    def _persist_public_preview(self, job, path):
+    def _persist_public_preview(self, job, path, file_index=0):
         with _DASHBOARD_PREVIEW_LOCK:
             current = _DASHBOARD_PREVIEWS.get(os.path.basename(os.path.dirname(path)))
-            if not current or current.get("delivered") or current.get("persisting"):
+            if not current:
                 return
-            current["persisting"] = True
+            delivered = current.setdefault("delivered_indices", set())
+            persisting = current.setdefault("persisting_indices", set())
+            if file_index in delivered or file_index in persisting:
+                return
+            persisting.add(file_index)
         host = (urllib.parse.urlparse(job.get("url", "")).hostname or "").lower().removeprefix("www.")
         platform = next((name for domains, name in ((("spotify.com", "spotify.link"), "Spotify"), (("youtube.com", "youtu.be"), "YouTube"), (("tiktok.com",), "TikTok"), (("instagram.com", "instagr.am"), "Instagram"), (("threads.net", "threads.com"), "Threads"), (("x.com", "twitter.com"), "X"), (("whatsapp.com", "wa.me"), "WhatsApp")) if any(host == domain or host.endswith("." + domain) for domain in domains)), "YouTube")
         extension = os.path.splitext(path)[1].lower()
@@ -1867,11 +1885,11 @@ class _MJPEGHandler(http.server.BaseHTTPRequestHandler):
             os.replace(temporary, target)
         except OSError:
             with _DASHBOARD_PREVIEW_LOCK:
-                current["persisting"] = False
+                current.setdefault("persisting_indices", set()).discard(file_index)
             raise
         with _DASHBOARD_PREVIEW_LOCK:
-            current["delivered"] = True
-            current["persisting"] = False
+            current.setdefault("delivered_indices", set()).add(file_index)
+            current.setdefault("persisting_indices", set()).discard(file_index)
         now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         with _STATS_LOCK:
             stats = load_stats()
