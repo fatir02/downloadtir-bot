@@ -13,13 +13,14 @@ type NativeMedia = {
 }
 
 type DownloadTIRBridge = {
-  preview(options: { url: string }): Promise<{ title: string; previewUrl: string; sourceUrl: string; platform: string }>
-  download(options: { url: string; mode: string; platform?: string }): Promise<{ items: NativeMedia[]; count: number }>
+  preview(options: { url: string }): Promise<{ title: string; previewUrl: string; thumbnailUrl: string; sourceUrl: string; platform: string }>
+  download(options: { url: string; mode: string; platform?: string; saveToDrive?: boolean }): Promise<{ items: NativeMedia[]; count: number }>
   listMedia(): Promise<{ items: NativeMedia[]; history: NativeMedia[] }>
   appStatus(): Promise<{ downloads: number; size_mb: number; free_gb: number; battery: string; network: string; storage: Record<string, { count: number; size_mb: number }> }>
   deleteMedia(options: { id: string }): Promise<void>
   openMedia(options: { id: string }): Promise<void>
-  adminState(): Promise<{ configured: boolean; authenticated: boolean }>
+  adminState(): Promise<{ configured: boolean; authenticated: boolean; driveFolderConfigured: boolean }>
+  chooseDriveFolder(): Promise<{ uri: string; name: string }>
   setupAdmin(options: { password: string }): Promise<void>
   loginAdmin(options: { password: string }): Promise<void>
   logoutAdmin(): Promise<void>

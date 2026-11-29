@@ -3,6 +3,7 @@ package id.downloadtir.app;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.ActivityNotFoundException;
 import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
 import android.net.Uri;
@@ -11,6 +12,7 @@ import android.os.BatteryManager;
 import android.os.Environment;
 import android.os.StatFs;
 import android.provider.MediaStore;
+import android.provider.DocumentsContract;
 import android.webkit.MimeTypeMap;
 
 import com.getcapacitor.JSArray;
@@ -18,11 +20,14 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import androidx.activity.result.ActivityResult;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import org.json.JSONObject;
 import com.yausername.youtubedl_android.YoutubeDL;
 import com.yausername.youtubedl_android.YoutubeDLException;
 import com.yausername.youtubedl_android.YoutubeDLRequest;
+import com.yausername.youtubedl_android.YoutubeDL.UpdateChannel;
 import com.yausername.youtubedl_android.mapper.VideoInfo;
 import com.yausername.ffmpeg.FFmpeg;
 
@@ -40,11 +45,14 @@ import java.util.concurrent.Executors;
 @CapacitorPlugin(name = "DownloadTIR")
 public class DownloadTIRPlugin extends Plugin {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService authWorker = Executors.newSingleThreadExecutor();
     private static final String PREFS = "downloadtir.media";
     private static final String KEY_ITEMS = "items";
     private static final String KEY_ADMIN_SALT = "adminSalt";
     private static final String KEY_ADMIN_HASH = "adminHash";
     private static final String KEY_ADMIN_SESSION = "adminSession";
+    private static final String KEY_YTDLP_UPDATE = "ytdlpUpdatedAt";
+    private static final String KEY_DRIVE_FOLDER = "driveFolderUri";
 
     @Override
     public void load() {
@@ -53,6 +61,17 @@ public class DownloadTIRPlugin extends Plugin {
             try {
                 YoutubeDL.getInstance().init(getContext());
                 FFmpeg.getInstance().init(getContext());
+                android.content.SharedPreferences prefs = getContext().getSharedPreferences(PREFS, 0);
+                long lastUpdate = prefs.getLong(KEY_YTDLP_UPDATE, 0L);
+                if (System.currentTimeMillis() - lastUpdate > 12L * 60 * 60 * 1000) {
+                    try {
+                        YoutubeDL.getInstance().updateYoutubeDL(getContext(), UpdateChannel._NIGHTLY);
+                        prefs.edit().putLong(KEY_YTDLP_UPDATE, System.currentTimeMillis()).apply();
+                        android.util.Log.i("DownloadTIR", "yt-dlp extractor updated");
+                    } catch (Exception updateError) {
+                        android.util.Log.w("DownloadTIR", "yt-dlp update skipped; bundled version remains available", updateError);
+                    }
+                }
             } catch (Exception error) {
                 android.util.Log.e("DownloadTIR", "Media engine initialization failed", error);
             }
@@ -63,12 +82,19 @@ public class DownloadTIRPlugin extends Plugin {
     public void preview(PluginCall call) {
         String url = call.getString("url", "").trim();
         if (!validUrl(url)) { call.reject("Masukkan tautan http atau https yang valid."); return; }
+        if ("Spotify".equals(platform(url))) {
+            call.reject("Spotify melindungi lagu dengan DRM. Pratinjau dan unduhan MP3 dari tautan Spotify tidak tersedia; gunakan unduhan offline resmi di aplikasi Spotify.");
+            return;
+        }
         worker.execute(() -> {
             try {
-                VideoInfo info = YoutubeDL.getInstance().getInfo(url);
+                YoutubeDLRequest request = new YoutubeDLRequest(url);
+                request.addOption("-f", "best");
+                VideoInfo info = YoutubeDL.getInstance().getInfo(request);
                 JSObject result = new JSObject();
                 result.put("title", info.getTitle());
                 result.put("previewUrl", info.getUrl());
+                result.put("thumbnailUrl", info.getThumbnail());
                 result.put("sourceUrl", url);
                 result.put("platform", platform(url));
                 call.resolve(result);
@@ -84,6 +110,7 @@ public class DownloadTIRPlugin extends Plugin {
         String mode = call.getString("mode", "video");
         String category = platform(url);
         if (!validUrl(url)) { call.reject("Masukkan tautan http atau https yang valid."); return; }
+        if ("Spotify".equals(category)) { call.reject("Spotify melindungi lagu dengan DRM. Unduhan MP3 dari tautan Spotify tidak tersedia; gunakan fitur offline resmi Spotify."); return; }
         worker.execute(() -> {
             File workDir = new File(getContext().getCacheDir(), "media-" + UUID.randomUUID());
             if (!workDir.mkdirs()) { call.reject("Tidak bisa menyiapkan folder sementara."); return; }
@@ -107,7 +134,7 @@ public class DownloadTIRPlugin extends Plugin {
                 if (files == null || files.length == 0) throw new Exception("Mesin unduh tidak menghasilkan file.");
                 JSArray savedItems = new JSArray();
                 for (File downloaded : files) {
-                    JSObject item = saveMedia(downloaded, category, url);
+                    JSObject item = call.getBoolean("saveToDrive", false) ? saveToDrive(downloaded, category, url) : saveMedia(downloaded, category, url);
                     saveItem(item);
                     savedItems.put(item);
                 }
@@ -179,7 +206,34 @@ public class DownloadTIRPlugin extends Plugin {
         JSObject state = new JSObject();
         state.put("configured", prefs.contains(KEY_ADMIN_HASH));
         state.put("authenticated", prefs.getBoolean(KEY_ADMIN_SESSION, false));
+        state.put("driveFolderConfigured", !prefs.getString(KEY_DRIVE_FOLDER, "").isEmpty());
         call.resolve(state);
+    }
+
+    @PluginMethod
+    public void chooseDriveFolder(PluginCall call) {
+        android.content.SharedPreferences prefs = getContext().getSharedPreferences(PREFS, 0);
+        if (!prefs.getBoolean(KEY_ADMIN_SESSION, false)) { call.reject("Masuk admin dulu untuk menghubungkan Google Drive."); return; }
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            startActivityForResult(call, intent, "driveFolderResult");
+        } catch (ActivityNotFoundException error) { call.reject("Pemilih folder Android tidak tersedia di perangkat ini."); }
+    }
+
+    @ActivityCallback
+    private void driveFolderResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result == null || result.getResultCode() != android.app.Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            call.reject("Pemilihan folder Google Drive dibatalkan."); return;
+        }
+        Uri folder = result.getData().getData();
+        try {
+            int flags = result.getData().getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            getContext().getContentResolver().takePersistableUriPermission(folder, flags);
+            getContext().getSharedPreferences(PREFS, 0).edit().putString(KEY_DRIVE_FOLDER, folder.toString()).apply();
+            call.resolve(new JSObject().put("uri", folder.toString()).put("name", "Folder Google Drive terpilih"));
+        } catch (Exception error) { call.reject("Izin folder tidak dapat disimpan. Pilih folder Drive lagi."); }
     }
 
     @PluginMethod
@@ -188,30 +242,34 @@ public class DownloadTIRPlugin extends Plugin {
         if (password.length() < 8) { call.reject("Kata sandi harus sedikitnya 8 karakter."); return; }
         android.content.SharedPreferences prefs = getContext().getSharedPreferences(PREFS, 0);
         if (prefs.contains(KEY_ADMIN_HASH)) { call.reject("Kata sandi admin sudah dibuat."); return; }
-        try {
-            byte[] salt = new byte[16];
-            new SecureRandom().nextBytes(salt);
-            String encodedSalt = android.util.Base64.encodeToString(salt, android.util.Base64.NO_WRAP);
-            String hash = passwordHash(password, salt);
-            prefs.edit().putString(KEY_ADMIN_SALT, encodedSalt).putString(KEY_ADMIN_HASH, hash).putBoolean(KEY_ADMIN_SESSION, true).apply();
-            call.resolve();
-        } catch (Exception error) { call.reject("Gagal mengatur kata sandi admin."); }
+        authWorker.execute(() -> {
+            try {
+                byte[] salt = new byte[16];
+                new SecureRandom().nextBytes(salt);
+                String encodedSalt = android.util.Base64.encodeToString(salt, android.util.Base64.NO_WRAP);
+                String hash = passwordHash(password, salt);
+                prefs.edit().putString(KEY_ADMIN_SALT, encodedSalt).putString(KEY_ADMIN_HASH, hash).putBoolean(KEY_ADMIN_SESSION, true).apply();
+                call.resolve();
+            } catch (Exception error) { call.reject("Gagal mengatur kata sandi admin."); }
+        });
     }
 
     @PluginMethod
     public void loginAdmin(PluginCall call) {
         String password = call.getString("password", "");
         android.content.SharedPreferences prefs = getContext().getSharedPreferences(PREFS, 0);
-        try {
-            String saltText = prefs.getString(KEY_ADMIN_SALT, "");
-            String expected = prefs.getString(KEY_ADMIN_HASH, "");
-            if (saltText.isEmpty() || expected.isEmpty()) { call.reject("Atur kata sandi admin terlebih dahulu."); return; }
-            byte[] salt = android.util.Base64.decode(saltText, android.util.Base64.NO_WRAP);
-            boolean matches = MessageDigest.isEqual(expected.getBytes(java.nio.charset.StandardCharsets.UTF_8), passwordHash(password, salt).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            if (!matches) { call.reject("Kata sandi admin tidak cocok."); return; }
-            prefs.edit().putBoolean(KEY_ADMIN_SESSION, true).apply();
-            call.resolve();
-        } catch (Exception error) { call.reject("Gagal memeriksa kata sandi admin."); }
+        authWorker.execute(() -> {
+            try {
+                String saltText = prefs.getString(KEY_ADMIN_SALT, "");
+                String expected = prefs.getString(KEY_ADMIN_HASH, "");
+                if (saltText.isEmpty() || expected.isEmpty()) { call.reject("Atur kata sandi admin terlebih dahulu."); return; }
+                byte[] salt = android.util.Base64.decode(saltText, android.util.Base64.NO_WRAP);
+                boolean matches = MessageDigest.isEqual(expected.getBytes(java.nio.charset.StandardCharsets.UTF_8), passwordHash(password, salt).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                if (!matches) { call.reject("Kata sandi admin tidak cocok."); return; }
+                prefs.edit().putBoolean(KEY_ADMIN_SESSION, true).apply();
+                call.resolve();
+            } catch (Exception error) { call.reject("Gagal memeriksa kata sandi admin."); }
+        });
     }
 
     @PluginMethod
@@ -318,6 +376,32 @@ public class DownloadTIRPlugin extends Plugin {
         item.put("size", downloaded.length());
         item.put("modified", System.currentTimeMillis());
         item.put("sourceUrl", url);
+        return item;
+    }
+
+    private JSObject saveToDrive(File downloaded, String category, String url) throws Exception {
+        android.content.SharedPreferences prefs = getContext().getSharedPreferences(PREFS, 0);
+        if (!prefs.getBoolean(KEY_ADMIN_SESSION, false)) throw new Exception("Sesi admin berakhir. Masuk admin lalu ulangi unduhan.");
+        String folderText = prefs.getString(KEY_DRIVE_FOLDER, "");
+        if (folderText.isEmpty()) throw new Exception("Pilih folder Google Drive dari menu penyimpanan admin terlebih dahulu.");
+        Uri tree = Uri.parse(folderText);
+        Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+        String mime = mimeType(downloaded.getName());
+        Uri saved = DocumentsContract.createDocument(getContext().getContentResolver(), parent, mime, downloaded.getName());
+        if (saved == null) throw new Exception("Google Drive tidak dapat membuat file di folder terpilih.");
+        try (FileInputStream input = new FileInputStream(downloaded); OutputStream out = getContext().getContentResolver().openOutputStream(saved, "w")) {
+            if (out == null) throw new Exception("Google Drive tidak dapat membuka file tujuan.");
+            byte[] buffer = new byte[64 * 1024]; int read;
+            while ((read = input.read(buffer)) >= 0) out.write(buffer, 0, read);
+        } catch (Exception error) {
+            try { DocumentsContract.deleteDocument(getContext().getContentResolver(), saved); } catch (Exception ignored) { }
+            throw error;
+        }
+        JSObject item = new JSObject();
+        item.put("id", UUID.randomUUID().toString()); item.put("name", downloaded.getName()); item.put("category", category);
+        item.put("mediaType", mime.startsWith("audio/") ? "Audio" : mime.startsWith("image/") ? "Pictures" : "Video");
+        item.put("mimeType", mime); item.put("uri", saved.toString()); item.put("size", downloaded.length());
+        item.put("modified", System.currentTimeMillis()); item.put("sourceUrl", url); item.put("storage", "Google Drive");
         return item;
     }
 
