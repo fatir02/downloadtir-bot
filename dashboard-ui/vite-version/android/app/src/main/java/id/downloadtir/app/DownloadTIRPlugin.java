@@ -86,6 +86,39 @@ public class DownloadTIRPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void identifyMusic(PluginCall call) {
+        Intent intent = new Intent("com.google.android.googlequicksearchbox.MUSIC_SEARCH");
+        intent.setPackage("com.google.android.googlequicksearchbox");
+        try {
+            getActivity().startActivity(intent);
+            call.resolve();
+        } catch (RuntimeException unavailable) {
+            call.reject("Pencarian suara Google belum tersedia di HP ini.");
+        }
+    }
+
+    @PluginMethod
+    public void findRecording(PluginCall call) {
+        String query = call.getString("query", "").trim();
+        if (query.isEmpty() || query.length() > 500) { call.reject("Judul atau artis tidak valid."); return; }
+        worker.execute(() -> {
+            try {
+                YoutubeDLRequest request = new YoutubeDLRequest("ytsearch1:" + query + " official audio");
+                request.addOption("--flat-playlist");
+                request.addOption("--dump-json");
+                request.addOption("--socket-timeout", "12");
+                JSONObject hit = new JSONObject(YoutubeDL.getInstance().execute(request).getOut().trim());
+                String id = hit.getString("id");
+                if (!id.matches("[A-Za-z0-9_-]{11}")) throw new Exception();
+                call.resolve(new JSObject().put("url", "https://www.youtube.com/watch?v=" + id)
+                        .put("title", hit.getString("title")));
+            } catch (Exception error) {
+                call.reject("Rekaman YouTube belum ditemukan. Periksa koneksi atau coba lagi.");
+            }
+        });
+    }
+
+    @PluginMethod
     public void preview(PluginCall call) {
         String url = call.getString("url", "").trim();
         if (!validUrl(url)) { call.reject("Masukkan tautan http atau https yang valid."); return; }
