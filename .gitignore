@@ -34,6 +34,11 @@ dashboard-ui/nextjs-version/
 dashboard-ui/vite-version/node_modules/
 dashboard-ui/vite-version/dist/
 dashboard-ui/vite-version/.vercel/
+dashboard-ui/vite-version/android/.gradle/
+dashboard-ui/vite-version/android/**/build/
+dashboard-ui/vite-version/android/local.properties
+dashboard-ui/vite-version/android/app/src/androidTest/java/com/getcapacitor/myapp/ExampleInstrumentedTest.java
+dashboard-ui/vite-version/android/app/src/test/java/com/getcapacitor/myapp/ExampleUnitTest.java
 dashboard-ui/vite-version/src/**/*.md
 
 # Editor and OS metadata
@@ -41,3 +46,5 @@ dashboard-ui/vite-version/src/**/*.md
 .idea/
 Thumbs.db
 Desktop.ini
+# Built Android installer
+DownloadTIR-Android-*.apk

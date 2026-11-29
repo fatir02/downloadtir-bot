@@ -1,0 +1,353 @@
+package id.downloadtir.app;
+
+import android.content.ContentValues;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
+import android.net.Uri;
+import android.os.Build;
+import android.os.BatteryManager;
+import android.os.Environment;
+import android.os.StatFs;
+import android.provider.MediaStore;
+import android.webkit.MimeTypeMap;
+
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import org.json.JSONObject;
+import com.yausername.youtubedl_android.YoutubeDL;
+import com.yausername.youtubedl_android.YoutubeDLException;
+import com.yausername.youtubedl_android.YoutubeDLRequest;
+import com.yausername.youtubedl_android.mapper.VideoInfo;
+import com.yausername.ffmpeg.FFmpeg;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.OutputStream;
+import java.util.UUID;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.PBEKeySpec;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+@CapacitorPlugin(name = "DownloadTIR")
+public class DownloadTIRPlugin extends Plugin {
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private static final String PREFS = "downloadtir.media";
+    private static final String KEY_ITEMS = "items";
+    private static final String KEY_ADMIN_SALT = "adminSalt";
+    private static final String KEY_ADMIN_HASH = "adminHash";
+    private static final String KEY_ADMIN_SESSION = "adminSession";
+
+    @Override
+    public void load() {
+        super.load();
+        worker.execute(() -> {
+            try {
+                YoutubeDL.getInstance().init(getContext());
+                FFmpeg.getInstance().init(getContext());
+            } catch (Exception error) {
+                android.util.Log.e("DownloadTIR", "Media engine initialization failed", error);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void preview(PluginCall call) {
+        String url = call.getString("url", "").trim();
+        if (!validUrl(url)) { call.reject("Masukkan tautan http atau https yang valid."); return; }
+        worker.execute(() -> {
+            try {
+                VideoInfo info = YoutubeDL.getInstance().getInfo(url);
+                JSObject result = new JSObject();
+                result.put("title", info.getTitle());
+                result.put("previewUrl", info.getUrl());
+                result.put("sourceUrl", url);
+                result.put("platform", platform(url));
+                call.resolve(result);
+            } catch (Exception error) {
+                call.reject("Tautan ini tidak bisa dipratinjau di mesin unduh Android: " + safeMessage(error));
+            }
+        });
+    }
+
+    @PluginMethod
+    public void download(PluginCall call) {
+        String url = call.getString("url", "").trim();
+        String mode = call.getString("mode", "video");
+        String category = platform(url);
+        if (!validUrl(url)) { call.reject("Masukkan tautan http atau https yang valid."); return; }
+        worker.execute(() -> {
+            File workDir = new File(getContext().getCacheDir(), "media-" + UUID.randomUUID());
+            if (!workDir.mkdirs()) { call.reject("Tidak bisa menyiapkan folder sementara."); return; }
+            try {
+                String output = new File(workDir, "%(title).180B.%(ext)s").getAbsolutePath();
+                YoutubeDLRequest request = new YoutubeDLRequest(url);
+                request.addOption("--yes-playlist");
+                request.addOption("--playlist-end", "50");
+                request.addOption("--no-mtime");
+                request.addOption("-o", output);
+                if ("audio".equalsIgnoreCase(mode)) {
+                    request.addOption("-x");
+                    request.addOption("--audio-format", "mp3");
+                    request.addOption("--audio-quality", "0");
+                } else {
+                    request.addOption("-f", "best[ext=mp4]/best");
+                    request.addOption("--merge-output-format", "mp4");
+                }
+                YoutubeDL.getInstance().execute(request);
+                File[] files = workDir.listFiles(file -> file.isFile() && !file.getName().endsWith(".part") && !file.getName().endsWith(".ytdl"));
+                if (files == null || files.length == 0) throw new Exception("Mesin unduh tidak menghasilkan file.");
+                JSArray savedItems = new JSArray();
+                for (File downloaded : files) {
+                    JSObject item = saveMedia(downloaded, category, url);
+                    saveItem(item);
+                    savedItems.put(item);
+                }
+                JSObject result = new JSObject();
+                result.put("items", savedItems);
+                result.put("count", savedItems.length());
+                call.resolve(result);
+            } catch (Exception error) {
+                call.reject("Unduhan gagal: " + safeMessage(error));
+            } finally {
+                deleteTree(workDir);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void listMedia(PluginCall call) {
+        JSArray items = getItems();
+        JSObject result = new JSObject();
+        result.put("items", items);
+        result.put("history", items);
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void appStatus(PluginCall call) {
+        JSArray items = getItems();
+        JSObject storage = new JSObject();
+        long totalBytes = 0;
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item == null) continue;
+            String category = item.optString("category", "Lainnya");
+            JSObject summary = storage.getJSObject(category);
+            if (summary == null) summary = new JSObject().put("count", 0).put("size_mb", 0.0);
+            summary.put("count", summary.optInt("count") + 1);
+            long size = item.optLong("size", 0);
+            summary.put("size_mb", summary.optDouble("size_mb") + size / (1024.0 * 1024.0));
+            storage.put(category, summary);
+            totalBytes += size;
+        }
+        StatFs disk = new StatFs(Environment.getExternalStorageDirectory().getPath());
+        long available = disk.getAvailableBytes();
+        Intent battery = getContext().registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        int level = battery == null ? -1 : battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+        int scale = battery == null ? -1 : battery.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
+        String batteryText = level >= 0 && scale > 0 ? Math.round(level * 100f / scale) + "%" : "—";
+        String network = "Offline";
+        ConnectivityManager cm = (ConnectivityManager) getContext().getSystemService(android.content.Context.CONNECTIVITY_SERVICE);
+        if (cm != null && cm.getActiveNetwork() != null) {
+            NetworkCapabilities caps = cm.getNetworkCapabilities(cm.getActiveNetwork());
+            if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) network = "Wi-Fi";
+            else if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) network = "Seluler";
+            else if (caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) network = "Online";
+        }
+        JSObject result = new JSObject();
+        result.put("downloads", items.length());
+        result.put("size_mb", totalBytes / (1024.0 * 1024.0));
+        result.put("free_gb", Math.round((available / (1024.0 * 1024.0 * 1024.0)) * 10.0) / 10.0);
+        result.put("battery", batteryText);
+        result.put("network", network);
+        result.put("storage", storage);
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void adminState(PluginCall call) {
+        android.content.SharedPreferences prefs = getContext().getSharedPreferences(PREFS, 0);
+        JSObject state = new JSObject();
+        state.put("configured", prefs.contains(KEY_ADMIN_HASH));
+        state.put("authenticated", prefs.getBoolean(KEY_ADMIN_SESSION, false));
+        call.resolve(state);
+    }
+
+    @PluginMethod
+    public void setupAdmin(PluginCall call) {
+        String password = call.getString("password", "");
+        if (password.length() < 8) { call.reject("Kata sandi harus sedikitnya 8 karakter."); return; }
+        android.content.SharedPreferences prefs = getContext().getSharedPreferences(PREFS, 0);
+        if (prefs.contains(KEY_ADMIN_HASH)) { call.reject("Kata sandi admin sudah dibuat."); return; }
+        try {
+            byte[] salt = new byte[16];
+            new SecureRandom().nextBytes(salt);
+            String encodedSalt = android.util.Base64.encodeToString(salt, android.util.Base64.NO_WRAP);
+            String hash = passwordHash(password, salt);
+            prefs.edit().putString(KEY_ADMIN_SALT, encodedSalt).putString(KEY_ADMIN_HASH, hash).putBoolean(KEY_ADMIN_SESSION, true).apply();
+            call.resolve();
+        } catch (Exception error) { call.reject("Gagal mengatur kata sandi admin."); }
+    }
+
+    @PluginMethod
+    public void loginAdmin(PluginCall call) {
+        String password = call.getString("password", "");
+        android.content.SharedPreferences prefs = getContext().getSharedPreferences(PREFS, 0);
+        try {
+            String saltText = prefs.getString(KEY_ADMIN_SALT, "");
+            String expected = prefs.getString(KEY_ADMIN_HASH, "");
+            if (saltText.isEmpty() || expected.isEmpty()) { call.reject("Atur kata sandi admin terlebih dahulu."); return; }
+            byte[] salt = android.util.Base64.decode(saltText, android.util.Base64.NO_WRAP);
+            boolean matches = MessageDigest.isEqual(expected.getBytes(java.nio.charset.StandardCharsets.UTF_8), passwordHash(password, salt).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            if (!matches) { call.reject("Kata sandi admin tidak cocok."); return; }
+            prefs.edit().putBoolean(KEY_ADMIN_SESSION, true).apply();
+            call.resolve();
+        } catch (Exception error) { call.reject("Gagal memeriksa kata sandi admin."); }
+    }
+
+    @PluginMethod
+    public void logoutAdmin(PluginCall call) {
+        getContext().getSharedPreferences(PREFS, 0).edit().putBoolean(KEY_ADMIN_SESSION, false).apply();
+        call.resolve();
+    }
+
+    private static String passwordHash(String password, byte[] salt) throws Exception {
+        PBEKeySpec spec = new PBEKeySpec(password.toCharArray(), salt, 180000, 256);
+        try {
+            byte[] hash = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
+            return android.util.Base64.encodeToString(hash, android.util.Base64.NO_WRAP);
+        } finally { spec.clearPassword(); }
+    }
+
+    @PluginMethod
+    public void deleteMedia(PluginCall call) {
+        String id = call.getString("id", "");
+        JSArray oldItems = getItems();
+        JSArray kept = new JSArray();
+        boolean found = false;
+        for (int i = 0; i < oldItems.length(); i++) {
+            JSONObject item = oldItems.optJSONObject(i);
+            if (item == null) continue;
+            if (id.equals(item.optString("id"))) {
+                found = true;
+                try { getContext().getContentResolver().delete(Uri.parse(item.getString("uri")), null, null); }
+                catch (Exception error) { call.reject("File tidak bisa dihapus dari penyimpanan HP."); return; }
+            } else kept.put(item);
+        }
+        if (!found) { call.reject("File tidak ditemukan."); return; }
+        getContext().getSharedPreferences(PREFS, 0).edit().putString(KEY_ITEMS, kept.toString()).apply();
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void openMedia(PluginCall call) {
+        try {
+            String id = call.getString("id", "");
+            JSArray items = getItems();
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject item = items.optJSONObject(i);
+                if (item != null && id.equals(item.optString("id"))) {
+                    Intent intent = new Intent(Intent.ACTION_VIEW);
+                    intent.setDataAndType(Uri.parse(item.getString("uri")), item.getString("mimeType"));
+                    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                    getContext().startActivity(intent);
+                    call.resolve();
+                    return;
+                }
+            }
+            call.reject("File tidak ditemukan.");
+        } catch (Exception error) { call.reject("File tidak bisa dibuka."); }
+    }
+
+    private JSArray getItems() {
+        try { return new JSArray(getContext().getSharedPreferences(PREFS, 0).getString(KEY_ITEMS, "[]")); }
+        catch (Exception error) { return new JSArray(); }
+    }
+
+    private void saveItem(JSObject item) {
+        JSArray items = getItems();
+        items.put(item);
+        getContext().getSharedPreferences(PREFS, 0).edit().putString(KEY_ITEMS, items.toString()).apply();
+    }
+
+    private JSObject saveMedia(File downloaded, String category, String url) throws Exception {
+        String mime = mimeType(downloaded.getName());
+        Uri collection = mime.startsWith("audio/") ? MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                : (mime.startsWith("image/") ? MediaStore.Images.Media.EXTERNAL_CONTENT_URI : MediaStore.Video.Media.EXTERNAL_CONTENT_URI);
+        String relative = mime.startsWith("audio/") ? Environment.DIRECTORY_MUSIC + "/DownloadTIR/" + category
+                : (mime.startsWith("image/") ? Environment.DIRECTORY_PICTURES : Environment.DIRECTORY_MOVIES) + "/DownloadTIR/" + category;
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.MediaColumns.DISPLAY_NAME, downloaded.getName());
+        values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH, relative);
+            values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+        }
+        Uri saved = getContext().getContentResolver().insert(collection, values);
+        if (saved == null) throw new Exception("Android tidak bisa membuat file di penyimpanan media.");
+        try (FileInputStream input = new FileInputStream(downloaded); OutputStream outputStream = getContext().getContentResolver().openOutputStream(saved)) {
+            if (outputStream == null) throw new Exception("Android tidak bisa membuka file tujuan.");
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = input.read(buffer)) >= 0) outputStream.write(buffer, 0, read);
+        } catch (Exception copyError) {
+            getContext().getContentResolver().delete(saved, null, null);
+            throw copyError;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ContentValues published = new ContentValues();
+            published.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            getContext().getContentResolver().update(saved, published, null, null);
+        }
+        JSObject item = new JSObject();
+        item.put("id", UUID.randomUUID().toString());
+        item.put("name", downloaded.getName());
+        item.put("category", category);
+        item.put("mediaType", mime.startsWith("audio/") ? "Audio" : mime.startsWith("image/") ? "Pictures" : "Video");
+        item.put("mimeType", mime);
+        item.put("uri", saved.toString());
+        item.put("size", downloaded.length());
+        item.put("modified", System.currentTimeMillis());
+        item.put("sourceUrl", url);
+        return item;
+    }
+
+    private static boolean validUrl(String value) { return value.startsWith("https://") || value.startsWith("http://"); }
+    private static String platform(String url) {
+        String host = Uri.parse(url).getHost();
+        if (host == null) return "Lainnya";
+        host = host.toLowerCase();
+        if (host.contains("youtube") || host.equals("youtu.be")) return "YouTube";
+        if (host.contains("tiktok")) return "TikTok";
+        if (host.contains("instagram")) return "Instagram";
+        if (host.contains("threads")) return "Threads";
+        if (host.equals("x.com") || host.contains("twitter")) return "X";
+        if (host.contains("spotify")) return "Spotify";
+        if (host.contains("whatsapp")) return "WhatsApp";
+        return "Lainnya";
+    }
+    private static String mimeType(String name) {
+        int dot = name.lastIndexOf('.');
+        String extension = dot >= 0 ? name.substring(dot + 1).toLowerCase() : "";
+        String mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension);
+        return mime == null ? "application/octet-stream" : mime;
+    }
+    private static String safeMessage(Exception error) {
+        String message = error.getMessage();
+        return message == null || message.isEmpty() ? "periksa tautan dan koneksi internet." : message;
+    }
+    private static void deleteTree(File file) {
+        File[] children = file.listFiles();
+        if (children != null) for (File child : children) deleteTree(child);
+        file.delete();
+    }
+}

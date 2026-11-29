@@ -5,7 +5,7 @@ import { defineConfig } from "vite"
 
 // https://vite.dev/config/
 export default defineConfig({
-  base: "/app/",
+  base: process.env.CAPACITOR_BUILD === "1" ? "./" : "/app/",
   plugins: [react(), tailwindcss()],
   server: {
     proxy: {
@@ -18,6 +18,6 @@ export default defineConfig({
     },
   },
   define: {
-    'import.meta.env.VITE_BASENAME': JSON.stringify('/app'),
+    'import.meta.env.VITE_BASENAME': JSON.stringify(process.env.CAPACITOR_BUILD === "1" ? "" : "/app"),
   }
 })

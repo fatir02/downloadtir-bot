@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">DownloadTIR</string>
+    <string name="title_activity_main">DownloadTIR</string>
+    <string name="package_name">id.downloadtir.app</string>
+    <string name="custom_url_scheme">id.downloadtir.app</string>
+</resources>
