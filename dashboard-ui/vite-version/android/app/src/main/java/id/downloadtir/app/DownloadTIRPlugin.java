@@ -36,6 +36,8 @@ import java.io.FileInputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -93,13 +95,22 @@ public class DownloadTIRPlugin extends Plugin {
         }
         worker.execute(() -> {
             try {
-                YoutubeDLRequest request = new YoutubeDLRequest(url);
-                request.addOption("-f", "best");
-                VideoInfo info = YoutubeDL.getInstance().getInfo(request);
                 JSObject result = new JSObject();
-                result.put("title", info.getTitle());
-                result.put("previewUrl", info.getUrl());
-                result.put("thumbnailUrl", info.getThumbnail());
+                if ("TikTok".equals(platform(url))) {
+                    JSONObject info = getTikTokInfo(url);
+                    result.put("title", info.optString("title", "TikTok Video"));
+                    result.put("previewUrl", info.getString("playUrl"));
+                    result.put("thumbnailUrl", info.optString("thumbnail", ""));
+                    result.put("mediaType", "video");
+                } else {
+                    YoutubeDLRequest request = new YoutubeDLRequest(url);
+                    request.addOption("-f", "best");
+                    VideoInfo info = YoutubeDL.getInstance().getInfo(request);
+                    result.put("title", info.getTitle());
+                    result.put("previewUrl", info.getUrl());
+                    result.put("thumbnailUrl", info.getThumbnail());
+                    result.put("mediaType", "native");
+                }
                 result.put("sourceUrl", url);
                 result.put("platform", platform(url));
                 call.resolve(result);
@@ -120,22 +131,38 @@ public class DownloadTIRPlugin extends Plugin {
             File workDir = new File(getContext().getCacheDir(), "media-" + UUID.randomUUID());
             if (!workDir.mkdirs()) { call.reject("Tidak bisa menyiapkan folder sementara."); return; }
             try {
-                String output = new File(workDir, "%(title).180B.%(ext)s").getAbsolutePath();
-                YoutubeDLRequest request = new YoutubeDLRequest(url);
-                request.addOption("--yes-playlist");
-                request.addOption("--playlist-end", "50");
-                request.addOption("--no-mtime");
-                request.addOption("-o", output);
-                if ("audio".equalsIgnoreCase(mode)) {
-                    request.addOption("-x");
-                    request.addOption("--audio-format", "mp3");
-                    request.addOption("--audio-quality", "0");
+                File[] files;
+                if ("TikTok".equals(category)) {
+                    String mediaUrl = call.getString("mediaUrl", "").trim();
+                    String titleText = call.getString("title", "TikTok Video");
+                    if (mediaUrl.isEmpty()) {
+                        JSONObject info = getTikTokInfo(url);
+                        mediaUrl = info.getString("playUrl");
+                        titleText = info.optString("title", titleText);
+                    }
+                    if (!validUrl(mediaUrl)) throw new Exception("URL video hasil pratinjau tidak valid.");
+                    String title = titleText.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
+                    File video = new File(workDir, (title.isEmpty() ? "TikTok Video" : title) + ".mp4");
+                    downloadFile(mediaUrl, video);
+                    files = new File[]{video};
                 } else {
-                    request.addOption("-f", "best[ext=mp4]/best");
-                    request.addOption("--merge-output-format", "mp4");
+                    String output = new File(workDir, "%(title).180B.%(ext)s").getAbsolutePath();
+                    YoutubeDLRequest request = new YoutubeDLRequest(url);
+                    request.addOption("--yes-playlist");
+                    request.addOption("--playlist-end", "50");
+                    request.addOption("--no-mtime");
+                    request.addOption("-o", output);
+                    if ("audio".equalsIgnoreCase(mode)) {
+                        request.addOption("-x");
+                        request.addOption("--audio-format", "mp3");
+                        request.addOption("--audio-quality", "0");
+                    } else {
+                        request.addOption("-f", "best[ext=mp4]/best");
+                        request.addOption("--merge-output-format", "mp4");
+                    }
+                    YoutubeDL.getInstance().execute(request);
+                    files = workDir.listFiles(file -> file.isFile() && !file.getName().endsWith(".part") && !file.getName().endsWith(".ytdl"));
                 }
-                YoutubeDL.getInstance().execute(request);
-                File[] files = workDir.listFiles(file -> file.isFile() && !file.getName().endsWith(".part") && !file.getName().endsWith(".ytdl"));
                 if (files == null || files.length == 0) throw new Exception("Mesin unduh tidak menghasilkan file.");
                 JSArray savedItems = new JSArray();
                 for (File downloaded : files) {
@@ -477,6 +504,60 @@ public class DownloadTIRPlugin extends Plugin {
         String message = error.getMessage();
         return message == null || message.isEmpty() ? "periksa tautan dan koneksi internet." : message;
     }
+
+    private JSONObject getTikTokInfo(String sourceUrl) throws Exception {
+        String endpoint = "https://www.tikwm.com/api/?url=" + URLEncoder.encode(sourceUrl, "UTF-8");
+        HttpURLConnection connection = (HttpURLConnection) new URL(endpoint).openConnection();
+        connection.setConnectTimeout(20000);
+        connection.setReadTimeout(60000);
+        connection.setInstanceFollowRedirects(true);
+        connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36");
+        connection.setRequestProperty("Accept", "application/json");
+        try {
+            int status = connection.getResponseCode();
+            if (status < 200 || status >= 300) throw new Exception("Layanan TikTok memberi HTTP " + status + ". Coba lagi nanti.");
+            StringBuilder body = new StringBuilder();
+            try (java.io.InputStream input = connection.getInputStream(); java.io.InputStreamReader reader = new java.io.InputStreamReader(input, StandardCharsets.UTF_8); java.io.BufferedReader buffered = new java.io.BufferedReader(reader)) {
+                String line;
+                while ((line = buffered.readLine()) != null) body.append(line);
+            }
+            JSONObject response = new JSONObject(body.toString());
+            if (response.optInt("code", -1) != 0) throw new Exception(response.optString("msg", "TikTok tidak menyediakan media untuk tautan ini."));
+            JSONObject data = response.optJSONObject("data");
+            if (data == null) throw new Exception("Respons TikTok tidak memuat data video.");
+            String playUrl = data.optString("play", "");
+            if (playUrl.isEmpty() || "null".equals(playUrl)) playUrl = data.optString("wmplay", "");
+            if (playUrl.isEmpty() || "null".equals(playUrl)) throw new Exception("Tautan video TikTok tidak tersedia.");
+            JSONObject result = new JSONObject();
+            result.put("title", data.optString("title", "TikTok Video"));
+            result.put("playUrl", playUrl);
+            result.put("thumbnail", data.optString("cover", data.optString("origin_cover", "")));
+            return result;
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private void downloadFile(String sourceUrl, File destination) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(sourceUrl).openConnection();
+        connection.setConnectTimeout(20000);
+        connection.setReadTimeout(120000);
+        connection.setInstanceFollowRedirects(true);
+        connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36");
+        try {
+            int status = connection.getResponseCode();
+            if (status < 200 || status >= 300) throw new Exception("Gagal mengambil file video (HTTP " + status + ").");
+            try (java.io.InputStream input = connection.getInputStream(); OutputStream output = new java.io.FileOutputStream(destination)) {
+                byte[] buffer = new byte[64 * 1024];
+                int read;
+                while ((read = input.read(buffer)) != -1) output.write(buffer, 0, read);
+            }
+            if (destination.length() == 0) throw new Exception("File video yang diterima kosong.");
+        } finally {
+            connection.disconnect();
+        }
+    }
+
     private static void deleteTree(File file) {
         File[] children = file.listFiles();
         if (children != null) for (File child : children) deleteTree(child);

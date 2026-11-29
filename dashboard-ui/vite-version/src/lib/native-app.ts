@@ -13,8 +13,8 @@ type NativeMedia = {
 }
 
 type DownloadTIRBridge = {
-  preview(options: { url: string }): Promise<{ title: string; previewUrl: string; thumbnailUrl: string; sourceUrl: string; platform: string }>
-  download(options: { url: string; mode: string; platform?: string; saveToDrive?: boolean }): Promise<{ items: NativeMedia[]; count: number }>
+  preview(options: { url: string }): Promise<{ title: string; previewUrl: string; thumbnailUrl: string; sourceUrl: string; platform: string; mediaType?: string }>
+  download(options: { url: string; mode: string; platform?: string; saveToDrive?: boolean; mediaUrl?: string; title?: string }): Promise<{ items: NativeMedia[]; count: number }>
   importRemoteMedia(options: { url: string; filename: string; platform: string; saveToDrive?: boolean }): Promise<{ item: NativeMedia }>
   listMedia(): Promise<{ items: NativeMedia[]; history: NativeMedia[] }>
   appStatus(): Promise<{ downloads: number; size_mb: number; free_gb: number; battery: string; network: string; storage: Record<string, { count: number; size_mb: number }> }>
