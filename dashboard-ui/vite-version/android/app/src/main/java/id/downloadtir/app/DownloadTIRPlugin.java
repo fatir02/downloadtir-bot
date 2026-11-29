@@ -59,6 +59,9 @@ public class DownloadTIRPlugin extends Plugin {
     @Override
     public void load() {
         super.load();
+        // Admin authentication is an app session. A process restart must not leave
+        // admin-only controls visible on the public download screen.
+        getContext().getSharedPreferences(PREFS, 0).edit().putBoolean(KEY_ADMIN_SESSION, false).apply();
         worker.execute(() -> {
             try {
                 YoutubeDL.getInstance().init(getContext());
@@ -201,6 +204,7 @@ public class DownloadTIRPlugin extends Plugin {
 
     @PluginMethod
     public void appStatus(PluginCall call) {
+      try {
         JSArray items = getItems();
         JSObject storage = new JSObject();
         long totalBytes = 0;
@@ -238,6 +242,10 @@ public class DownloadTIRPlugin extends Plugin {
         result.put("network", network);
         result.put("storage", storage);
         call.resolve(result);
+      } catch (Exception error) {
+        android.util.Log.e("DownloadTIR", "Unable to read device status", error);
+        call.reject("Gagal membaca kondisi perangkat. Coba segarkan halaman admin.");
+      }
     }
 
     @PluginMethod
