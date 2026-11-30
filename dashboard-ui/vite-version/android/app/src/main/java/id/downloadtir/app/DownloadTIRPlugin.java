@@ -195,8 +195,7 @@ public class DownloadTIRPlugin extends Plugin {
                         titleText = info.optString("title", titleText);
                     }
                     if (!validUrl(mediaUrl)) throw new Exception("URL video hasil pratinjau tidak valid.");
-                    String title = titleText.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
-                    File video = new File(workDir, (title.isEmpty() ? "TikTok Video" : title) + ".mp4");
+                    File video = new File(workDir, MediaFileNames.fromTitle(titleText, "TikTok Video", ".mp4"));
                     downloadFile(mediaUrl, video);
                     files = new File[]{video};
                 } else {
@@ -244,7 +243,7 @@ public class DownloadTIRPlugin extends Plugin {
         boolean saveToDrive = call.getBoolean("saveToDrive", false);
         if (!validUrl(url) || filename.isEmpty()) { call.reject("Tautan hasil unduhan tidak valid."); return; }
         worker.execute(() -> {
-            File temp = new File(getContext().getCacheDir(), "import-" + UUID.randomUUID() + "-" + filename);
+            File temp = new File(getContext().getCacheDir(), "import-" + UUID.randomUUID() + "-" + MediaFileNames.importedAudio(filename));
             HttpURLConnection connection = null;
             try {
                 connection = (HttpURLConnection) new URL(url).openConnection();
