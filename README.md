@@ -2,6 +2,14 @@
 
 DownloadTIR membantu kamu menyimpan video atau audio MP3 dari tautan publik. Misalnya, salin tautan video TikTok milikmu, tempel di aplikasi, cek pratinjau, lalu simpan ke HP.
 
+## Unduh untuk Android
+
+1. Dari HP, buka [rilis terbaru DownloadTIR](https://github.com/fatir02/downloadtir-bot/releases/latest) dan ketuk file `.apk` di bagian **Assets**.
+2. Buka file yang sudah diunduh, lalu ketuk **Instal**. Jika diminta, izinkan pemasangan aplikasi dari browser atau pengelola file yang membuka APK.
+3. Buka **DownloadTIR** dan pilih menu **Unduh**.
+
+APK mendukung Android 7.0 atau lebih baru dengan prosesor ARM64. Kamu bisa memasangnya langsung dari HP.
+
 ## Pilih cara pakai
 
 | Versi | Cara kerja |
@@ -10,8 +18,6 @@ DownloadTIR membantu kamu menyimpan video atau audio MP3 dari tautan publik. Mis
 | **Bot Telegram dan dashboard web** | Bot yang berjalan di komputermu memproses unduhan. Hasilnya bisa diakses dari Telegram atau dashboard web. Komputer harus tetap menyala saat memproses permintaan. |
 
 ## Mulai di Android
-
-Gunakan HP Android 7.0 atau lebih baru dengan prosesor ARM64. Kalau kamu belum punya file pemasang, lihat [cara membuat APK](#buat-apk-android).
 
 1. Buka menu **Unduh**, lalu tempel tautan publik dari TikTok, YouTube, Instagram, Threads, atau X.
 2. Pilih **Video** atau **Audio MP3**, lalu ketuk **Cari pratinjau**.
