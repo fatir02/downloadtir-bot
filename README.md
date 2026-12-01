@@ -1,31 +1,56 @@
 # DownloadTIR
 
-Private source for the DownloadTIR Telegram bot and its Vite web dashboard.
+DownloadTIR membantu kamu menyimpan video atau audio MP3 dari tautan publik. Misalnya, salin tautan video TikTok milikmu, tempel di aplikasi, cek pratinjau, lalu simpan ke HP.
 
-## Project contents
+## Pilih cara pakai
 
-- `bot.py` — Telegram bot, local dashboard API, media download jobs, and laptop device controls.
-- `dashboard-ui/vite-version/` — responsive React/Vite dashboard.
-- `run_silent.vbs` — starts the bot in the background on Windows.
+| Versi | Cara kerja |
+| --- | --- |
+| **Aplikasi Android** | Memproses tautan langsung di HP dan menyimpan hasil di perangkat. Unduhan biasa bisa dilakukan tanpa login aplikasi dan tanpa menjalankan bot di laptop. |
+| **Bot Telegram dan dashboard web** | Bot yang berjalan di komputermu memproses unduhan. Hasilnya bisa diakses dari Telegram atau dashboard web. Komputer harus tetap menyala saat memproses permintaan. |
 
-## Run locally on Windows
+## Mulai di Android
 
-1. Copy `.env.example` to `.env` and fill in `BOT_TOKEN`, `ADMIN_ID`, and `DASHBOARD_PASSWORD`.
-2. Install Python dependencies with `python -m pip install -r requirements.txt`.
-3. Install the media tools used by the bot (`ffmpeg`, `ffprobe`, `yt-dlp`, `spotdl`, and `parth-dl`) and make them available to the bot.
-4. Start the bot with `run_bot.bat`.
-5. In `dashboard-ui/vite-version`, run `npm install` and `npm run dev` to start the dashboard.
+Gunakan HP Android 7.0 atau lebih baru dengan prosesor ARM64. Kalau kamu belum punya file pemasang, lihat [cara membuat APK](#buat-apk-android).
 
-The `.env`, `stats.json`, `downloads/`, virtual environments, and local executables are intentionally excluded from Git. Do not add credentials or downloaded media to commits.
+1. Buka menu **Unduh**, lalu tempel tautan publik dari TikTok, YouTube, Instagram, Threads, atau X.
+2. Pilih **Video** atau **Audio MP3**, lalu ketuk **Cari pratinjau**.
+3. Periksa hasilnya dan ketuk **Simpan hasil ke HP**. Video dan foto bisa dilihat di Galeri, audio tersimpan di folder Music, dan riwayatnya ada di **Koleksi**.
 
-## Android app
+Kamu juga bisa mencari lagu dari judul atau lirik, atau memakai fitur pengenal lagu dari cuplikan audio. Untuk tautan Spotify publik, aplikasi bisa menampilkan hingga 100 judul dalam satu playlist. Saat memilih versi MP3 di Android, aplikasi mencari rekaman yang cocok di YouTube.
 
-The Vite UI is packaged with Capacitor, and the Android build includes an on-device yt-dlp/FFmpeg engine. Build the ARM64 installer from `dashboard-ui/vite-version` with `npm install` and `npm run android:apk` after installing Android Studio and its SDK. The APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`; copy it to an ARM64 Android phone and install it as a debug APK.
+Unduhan dan pencarian memerlukan internet. Dukungan tautan dan pratinjau bisa berubah mengikuti situs sumber. Gunakan DownloadTIR untuk media milikmu atau yang kamu punya izin untuk simpan.
 
-Android downloads and their history are stored on that phone. Video and image files are added to Android media storage; audio is saved under Music. This data does not automatically sync to Google Drive or other phones. The Android downloader relies on yt-dlp extractors, so support can vary by site and may change when sites change. Spotify's desktop `spotdl` path is not bundled into the Android APK. The laptop-only Device page needs the laptop bot online and reachable over the same Wi-Fi; configure its local IP and bot admin password in app settings.
+### Penyimpanan dan fitur admin
 
-The Android downloader library is GPL-3.0 licensed. Review that license before redistributing the APK or a modified build.
+File dan riwayat Android tersimpan di HP secara bawaan. Admin dapat memilih folder Google Drive untuk menyimpan hasil unduhan. Riwayat tetap tersimpan di perangkat.
 
-## Deployment status
+Untuk memakai menu **Device**, jalankan bot di laptop, sambungkan HP dan laptop ke Wi-Fi yang sama, lalu isi alamat IP laptop dan kata sandi admin bot di pengaturan aplikasi.
 
-The dashboard currently calls the API in the local Python bot. Publishing only the Vite frontend does not move the downloader, history, media files, or laptop controls to cloud services. Cloud deployment requires a separate backend and online data/file storage.
+## Jalankan bot dan dashboard di Windows
+
+1. Salin [`.env.example`](.env.example) menjadi `.env`. Isi `BOT_TOKEN` dari BotFather di Telegram, `ADMIN_ID` dengan ID Telegram admin, dan `DASHBOARD_PASSWORD` dengan kata sandi dashboard.
+2. Jalankan `python -m pip install -r requirements.txt`. Pasang juga `ffmpeg`, `ffprobe`, `yt-dlp`, `spotdl`, dan `parth-dl` agar bisa dipanggil oleh bot.
+3. Jalankan [`run_bot.bat`](run_bot.bat). Untuk menjalankan bot di latar belakang, tersedia [`run_silent.vbs`](run_silent.vbs).
+4. Di terminal terpisah, buka folder [`dashboard-ui/vite-version`](dashboard-ui/vite-version/), jalankan `npm install` dan `npm run dev`, lalu buka alamat yang ditampilkan Vite.
+
+Dashboard memakai API dari bot Python. Jika ingin menjalankan dashboard dari server cloud, siapkan juga backend dan penyimpanan untuk riwayat serta file unduhan.
+
+## Buat APK Android
+
+Pasang Node.js, Android Studio dengan Android SDK 36, dan JDK 21. Di folder repositori, jalankan perintah berikut di Windows.
+
+```powershell
+cd dashboard-ui/vite-version
+npm install
+npm run android:apk
+```
+
+APK debug akan tersedia di `dashboard-ui/vite-version/android/app/build/outputs/apk/debug/app-debug.apk`. Salin ke HP ARM64 untuk memasangnya. Android memerlukan APK dengan tanda tangan yang sama untuk memperbarui aplikasi yang sudah terpasang.
+
+## Kode sumber
+
+- [`bot.py`](bot.py) menjalankan bot Telegram, API dashboard, dan proses unduhan di komputer.
+- [`dashboard-ui/vite-version/`](dashboard-ui/vite-version/) berisi dashboard React/Vite dan proyek aplikasi Android berbasis Capacitor.
+- Simpan kredensial di `.env`. File konfigurasi lokal, statistik, dan unduhan pribadi dikecualikan dari Git.
+- Mesin unduh Android memakai [youtubedl-android](https://github.com/JunkFood02/youtubedl-android) berlisensi GPL-3.0.
