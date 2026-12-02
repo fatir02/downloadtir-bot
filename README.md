@@ -27,6 +27,13 @@ Kamu juga bisa mencari lagu dari judul atau lirik, atau memakai fitur pengenal l
 
 Unduhan dan pencarian memerlukan internet. Dukungan tautan dan pratinjau bisa berubah mengikuti situs sumber. Gunakan DownloadTIR untuk media milikmu atau yang kamu punya izin untuk simpan.
 
+### Alat media offline
+
+Di Android, buka tab **Alat** untuk memotong atau mengompres video, mengekstrak audio, memotong atau mengonversi audio, menyesuaikan volume, dan mengubah tempo. Pilih file dari HP, atur hasilnya, lalu simpan. Hasil edit muncul di **Koleksi** bersama unduhan lokal.
+
+- **Simpan status WhatsApp** menyalin foto atau video dari folder status yang diizinkan Android. Kamu juga bisa memilih file status yang sudah tersedia di HP.
+- **Brankas pribadi** menyimpan media terenkripsi dan memakai PIN, pola, sandi, atau biometrik yang didukung perangkat. Ekspor file penting sebelum menghapus aplikasi atau pindah HP.
+
 ### Penyimpanan dan fitur admin
 
 File dan riwayat Android tersimpan di HP secara bawaan. Admin dapat memilih folder Google Drive untuk menyimpan hasil unduhan. Riwayat tetap tersimpan di perangkat.

@@ -427,3 +427,63 @@ h3 { font-size: 11px; line-height: 1.8; }
   .arcade-screen { animation: none; }
   [data-slot="button"] { transition: none !important; }
 }
+.arcade-public-nav {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 20;
+  padding: .55rem .75rem max(.55rem, env(safe-area-inset-bottom));
+  border-top: 3px solid var(--arcade-ink);
+  background: var(--card);
+}
+.arcade-public-nav > div {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .5rem;
+  max-width: 34rem;
+  margin: auto;
+}
+.arcade-public-nav a {
+  display: grid;
+  min-height: 52px;
+  place-items: center;
+  align-content: center;
+  gap: .1rem;
+  border: 2px solid transparent;
+  border-radius: 4px;
+  color: var(--foreground);
+  line-height: 1;
+}
+.arcade-public-nav a[aria-current="page"] {
+  border-color: var(--arcade-ink);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  box-shadow: 0 3px 0 var(--arcade-shadow);
+}
+.arcade-tool-tile {
+  display: flex;
+  min-width: 0;
+  min-height: 5rem;
+  align-items: center;
+  gap: .75rem;
+  padding: .8rem;
+  border: 2px solid var(--border);
+  border-radius: 5px;
+  background: var(--card);
+  box-shadow: 0 4px 0 var(--arcade-shadow);
+}
+.arcade-tool-tile:hover { border-color: var(--primary); }
+.arcade-tool-tile > span:first-child {
+  display: grid;
+  flex: none;
+  width: 2.45rem;
+  height: 2.45rem;
+  place-items: center;
+  border: 2px solid var(--arcade-ink);
+  border-radius: 4px;
+  background: var(--secondary);
+  color: var(--secondary-foreground);
+}
+.arcade-tool-tile:nth-child(3n + 1) > span:first-child {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}

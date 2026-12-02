@@ -49,6 +49,12 @@ import java.util.concurrent.Executors;
 @CapacitorPlugin(name = "DownloadTIR")
 public class DownloadTIRPlugin extends Plugin {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService toolsWorker = Executors.newSingleThreadExecutor();
+    private final java.util.Map<String, Uri> statusFiles = new java.util.HashMap<>();
+    private File toolInput;
+    private String toolInputName;
+    private String toolInputId;
+    private volatile long vaultUntil;
     private final ExecutorService authWorker = Executors.newSingleThreadExecutor();
     private static final String PREFS = "downloadtir.media";
     private static final String KEY_ITEMS = "items";
@@ -64,6 +70,7 @@ public class DownloadTIRPlugin extends Plugin {
         // Admin authentication is an app session. A process restart must not leave
         // admin-only controls visible on the public download screen.
         getContext().getSharedPreferences(PREFS, 0).edit().putBoolean(KEY_ADMIN_SESSION, false).apply();
+        toolsWorker.execute(this::cleanToolsCache);
         worker.execute(() -> {
             try {
                 YoutubeDL.getInstance().init(getContext());
@@ -415,7 +422,7 @@ public class DownloadTIRPlugin extends Plugin {
     }
 
     @PluginMethod
-    public void deleteMedia(PluginCall call) {
+    public synchronized void deleteMedia(PluginCall call) {
         String id = call.getString("id", "");
         JSArray oldItems = getItems();
         JSArray kept = new JSArray();
@@ -454,12 +461,477 @@ public class DownloadTIRPlugin extends Plugin {
         } catch (Exception error) { call.reject("File tidak bisa dibuka."); }
     }
 
+    @PluginMethod
+    public void pickToolMedia(PluginCall call) {
+        pickDocument(call, call.getBoolean("videoOnly", false) ? "video/*" : "*/*", false, "toolSelection");
+    }
+
+    @ActivityCallback
+    private void toolSelection(PluginCall call, ActivityResult result) {
+        Uri uri = selectedUri(call, result);
+        if (uri != null) toolsWorker.execute(() -> {
+            File staged = null;
+            try {
+                String name = documentName(uri);
+                String mime = documentMime(uri, name);
+                if (!mime.startsWith("video/") && !mime.startsWith("audio/")) {
+                    throw new java.io.IOException("Pilih file audio atau video.");
+                }
+                String extension = name.lastIndexOf('.') > 0 ? name.substring(name.lastIndexOf('.')) : "";
+                if (!extension.matches("\\.[a-zA-Z0-9]{1,12}")) extension = ".media";
+                File dir = new File(getContext().getCacheDir(), "tool-input");
+                if (!dir.isDirectory() && !dir.mkdirs()) throw new java.io.IOException("Penyimpanan sementara tidak tersedia.");
+                staged = File.createTempFile("input-", extension, dir);
+                try (java.io.InputStream input = openInput(uri); java.io.OutputStream out = new java.io.FileOutputStream(staged)) {
+                    copy(input, out);
+                }
+                double duration = 0;
+                try {
+                    android.media.MediaMetadataRetriever info = new android.media.MediaMetadataRetriever();
+                    try {
+                        info.setDataSource(staged.getPath());
+                        String millis = info.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION);
+                        if (millis != null) duration = Double.parseDouble(millis) / 1000;
+                    } finally { info.release(); }
+                } catch (Exception ignored) {
+                    // FFmpeg can decode formats that the Android metadata reader does not support.
+                }
+                clearToolInput();
+                toolInput = staged;
+                toolInputName = name;
+                toolInputId = UUID.randomUUID().toString();
+                call.resolve(new JSObject().put("id", toolInputId).put("name", name).put("mime", mime)
+                        .put("path", staged.getPath()).put("size", staged.length()).put("duration", duration));
+            } catch (Exception error) {
+                if (staged != null) staged.delete();
+                call.reject(toolError(error));
+            }
+        });
+    }
+
+    @PluginMethod
+    public void clearToolMedia(PluginCall call) {
+        toolsWorker.execute(() -> {
+            if (call.getString("id", "").equals(toolInputId)) clearToolInput();
+            call.resolve();
+        });
+    }
+
+    private void cleanToolsCache() {
+        File[] directories = getContext().getCacheDir().listFiles((dir, name) -> name.equals("tool-input")
+                || name.startsWith("edit-") || name.startsWith("status-"));
+        if (directories == null) return;
+        for (File directory : directories) {
+            File[] files = directory.listFiles();
+            if (files == null) continue;
+            for (File file : files) file.delete();
+            directory.delete();
+        }
+    }
+
+    private void clearToolInput() {
+        if (toolInput != null) toolInput.delete();
+        toolInput = null;
+        toolInputId = null;
+        toolInputName = null;
+    }
+
+    @PluginMethod
+    public void processToolMedia(PluginCall call) {
+        toolsWorker.execute(() -> {
+            File directory = null;
+            File output = null;
+            File log = null;
+            try {
+                if (toolInput == null || !call.getString("id", "").equals(toolInputId)) {
+                    throw new java.io.IOException("Pilih file media lagi.");
+                }
+                String operation = call.getString("operation", "");
+                String format = call.getString("format", "");
+                String extension = OfflineMediaTools.extension(operation, format);
+                java.util.List<String> options = OfflineMediaTools.arguments(operation, format,
+                        call.getDouble("start", 0.0), call.getDouble("end", 0.0), call.getDouble("value", 0.0));
+                directory = new File(getContext().getCacheDir(), "edit-" + UUID.randomUUID());
+                if (!directory.mkdir()) throw new java.io.IOException("Penyimpanan sementara tidak tersedia.");
+                String stem = toolInputName.replaceFirst("\\.[^./]+$", "");
+                output = new File(directory, MediaFileNames.fromTitle(stem + " - " + toolSuffix(operation), "Media", "." + extension));
+                log = new File(directory, "ffmpeg.log");
+                OfflineMediaTools.run(getContext(), toolInput, output, options, log);
+                if ("compress".equals(operation) && output.length() >= toolInput.length()) {
+                    throw new java.io.IOException("Hasilnya tidak lebih kecil. Coba resolusi yang lebih rendah.");
+                }
+                long sourceSize = toolInput.length();
+                JSObject item = saveToolOutput(output, "Alat");
+                saveItem(item);
+                call.resolve(new JSObject().put("item", item).put("sourceSize", sourceSize));
+            } catch (Exception error) {
+                call.reject(toolError(error));
+            } finally {
+                if (output != null) output.delete();
+                if (log != null) log.delete();
+                if (directory != null) directory.delete();
+            }
+        });
+    }
+
+    private static String toolSuffix(String operation) {
+        switch (operation) {
+            case "trim-audio":
+            case "trim-video": return "potong";
+            case "compress": return "kompres";
+            case "extract": return "ekstrak audio";
+            case "convert": return "konversi";
+            case "volume": return "volume";
+            case "normalize": return "normalisasi";
+            default: return "kecepatan";
+        }
+    }
+
+    private JSObject saveToolOutput(File source, String category) throws Exception {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return saveMedia(source, category, "");
+        File base = getContext().getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+        if (base == null) throw new java.io.IOException("Penyimpanan HP tidak tersedia.");
+        File directory = new File(base, UUID.randomUUID().toString());
+        if (!directory.mkdir()) throw new java.io.IOException("Folder hasil tidak dapat dibuat.");
+        File target = new File(directory, source.getName());
+        try {
+            try (FileInputStream input = new FileInputStream(source); OutputStream out = new java.io.FileOutputStream(target)) {
+                copy(input, out);
+            }
+            String mime = mimeType(target.getName());
+            Uri uri = androidx.core.content.FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", target);
+            return new JSObject().put("id", UUID.randomUUID().toString()).put("name", target.getName())
+                    .put("category", category).put("mediaType", mediaLabel(mime)).put("mimeType", mime)
+                    .put("uri", uri.toString()).put("size", target.length()).put("modified", System.currentTimeMillis())
+                    .put("sourceUrl", "");
+        } catch (Exception error) {
+            target.delete();
+            directory.delete();
+            throw error;
+        }
+    }
+
+    @PluginMethod
+    public void chooseStatusFolder(PluginCall call) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(call, intent, "statusFolderSelection");
+        } catch (ActivityNotFoundException error) { call.reject("Pemilih folder tidak tersedia."); }
+    }
+
+    @ActivityCallback
+    private void statusFolderSelection(PluginCall call, ActivityResult result) {
+        Uri tree = selectedUri(call, result);
+        if (tree != null) toolsWorker.execute(() -> {
+            try {
+                statusFiles.clear();
+                String id = DocumentsContract.getTreeDocumentId(tree);
+                java.util.List<JSObject> files = findStatuses(tree, id, !id.endsWith(".Statuses"));
+                JSArray items = new JSArray();
+                files.sort((left, right) -> Long.compare(right.optLong("modified"), left.optLong("modified")));
+                for (JSObject file : files) items.put(file);
+                call.resolve(new JSObject().put("items", items));
+            } catch (Exception error) { call.reject("Folder status tidak bisa dibaca. Pilih folder Media atau .Statuses WhatsApp."); }
+        });
+    }
+
+    private java.util.List<JSObject> findStatuses(Uri tree, String parent, boolean searchStatusFolder) throws Exception {
+        String[] columns = {DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_LAST_MODIFIED};
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parent);
+        java.util.List<JSObject> items = new java.util.ArrayList<>();
+        try (android.database.Cursor rows = getContext().getContentResolver().query(children, columns, null, null, null)) {
+            if (rows == null) throw new java.io.IOException("Folder tidak terbaca.");
+            while (rows.moveToNext()) {
+                String id = rows.getString(0);
+                String name = rows.getString(1);
+                String mime = rows.getString(2);
+                if (name == null || mime == null) continue;
+                if (searchStatusFolder && ".Statuses".equalsIgnoreCase(name) && DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+                    return findStatuses(tree, id, false);
+                }
+                if (searchStatusFolder || !(mime.startsWith("image/") || mime.startsWith("video/"))) continue;
+                String token = UUID.randomUUID().toString();
+                statusFiles.put(token, DocumentsContract.buildDocumentUriUsingTree(tree, id));
+                items.add(new JSObject().put("id", token).put("name", name).put("mime", mime).put("modified", rows.getLong(3)));
+            }
+        }
+        return items;
+    }
+
+    @PluginMethod
+    public void importStatus(PluginCall call) {
+        pickDocument(call, "*/*", false, "statusFileSelection");
+    }
+
+    @ActivityCallback
+    private void statusFileSelection(PluginCall call, ActivityResult result) {
+        Uri uri = selectedUri(call, result);
+        if (uri != null) toolsWorker.execute(() -> saveStatus(call, uri));
+    }
+
+    @PluginMethod
+    public void saveStatusFile(PluginCall call) {
+        toolsWorker.execute(() -> saveStatus(call, statusFiles.get(call.getString("id", ""))));
+    }
+
+    private void saveStatus(PluginCall call, Uri uri) {
+        File directory = null;
+        File copy = null;
+        try {
+            if (uri == null) throw new java.io.IOException("Pilih folder atau file status lagi.");
+            String name = documentName(uri);
+            String mime = documentMime(uri, name);
+            if (!(mime.startsWith("image/") || mime.startsWith("video/"))) throw new java.io.IOException("Pilih foto atau video.");
+            String extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);
+            if (extension == null) throw new java.io.IOException("Format status ini tidak didukung.");
+            directory = new File(getContext().getCacheDir(), "status-" + UUID.randomUUID());
+            if (!directory.mkdir()) throw new java.io.IOException("Penyimpanan sementara tidak tersedia.");
+            copy = new File(directory, MediaFileNames.fromTitle(name.replaceFirst("\\.[^./]+$", ""), "Status", "." + extension));
+            try (java.io.InputStream input = openInput(uri); OutputStream out = new java.io.FileOutputStream(copy)) {
+                copy(input, out);
+            }
+            if (copy.length() == 0) throw new java.io.IOException("File status kosong.");
+            JSObject item = saveToolOutput(copy, "WhatsApp");
+            saveItem(item);
+            call.resolve(new JSObject().put("item", item));
+        } catch (Exception error) {
+            call.reject(toolError(error));
+        } finally {
+            if (copy != null) copy.delete();
+            if (directory != null) directory.delete();
+        }
+    }
+
+    @PluginMethod
+    public void unlockVault(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            android.app.KeyguardManager security = getContext().getSystemService(android.app.KeyguardManager.class);
+            if (security == null || !security.isDeviceSecure()) {
+                call.reject("Atur PIN, pola, atau kata sandi layar kunci HP terlebih dahulu.");
+                return;
+            }
+            if (Build.VERSION.SDK_INT >= 30) {
+                try {
+                    new android.hardware.biometrics.BiometricPrompt.Builder(getActivity())
+                            .setTitle("Buka brankas DownloadTIR")
+                            .setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG
+                                    | android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+                            .build().authenticate(new android.os.CancellationSignal(), getContext().getMainExecutor(),
+                                    new android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+                                        @Override
+                                        public void onAuthenticationSucceeded(android.hardware.biometrics.BiometricPrompt.AuthenticationResult result) {
+                                            vaultUnlocked(call);
+                                        }
+
+                                        @Override
+                                        public void onAuthenticationError(int code, CharSequence error) {
+                                            call.reject("Brankas belum dibuka. " + error);
+                                        }
+                                    });
+                } catch (Exception error) { call.reject("Autentikasi layar kunci belum tersedia."); }
+                return;
+            }
+            Intent intent = security.createConfirmDeviceCredentialIntent("Buka brankas DownloadTIR", "Konfirmasi layar kunci HP.");
+            if (intent == null) { call.reject("Layar kunci belum siap."); return; }
+            startActivityForResult(call, intent, "vaultCredential");
+        });
+    }
+
+    @ActivityCallback
+    private void vaultCredential(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result != null && result.getResultCode() == android.app.Activity.RESULT_OK) vaultUnlocked(call);
+        else call.reject("Brankas belum dibuka.");
+    }
+
+    private void vaultUnlocked(PluginCall call) {
+        vaultUntil = android.os.SystemClock.elapsedRealtime() + PrivateMediaVault.AUTH_SECONDS * 1000L;
+        toolsWorker.execute(() -> {
+            try {
+                call.resolve(new JSObject().put("items", vaultItems()).put("seconds", PrivateMediaVault.AUTH_SECONDS));
+            } catch (Exception error) {
+                vaultUntil = 0;
+                call.reject("Brankas tidak bisa dibuka dengan kunci perangkat saat ini.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void lockVault(PluginCall call) {
+        vaultUntil = 0;
+        call.resolve();
+    }
+
+    private void requireVault() throws java.io.IOException {
+        if (android.os.SystemClock.elapsedRealtime() >= vaultUntil) throw new java.io.IOException("Buka kunci brankas lagi.");
+    }
+
+    private JSArray vaultItems() throws Exception {
+        PrivateMediaVault store = new PrivateMediaVault(getContext());
+        File[] files = store.entries();
+        java.util.Arrays.sort(files, (left, right) -> Long.compare(right.lastModified(), left.lastModified()));
+        JSArray items = new JSArray();
+        for (File file : files) {
+            String id = store.id(file);
+            JSONObject metadata = store.metadata(id);
+            items.put(new JSObject().put("id", id).put("name", metadata.getString("name")));
+        }
+        return items;
+    }
+
+    @PluginMethod
+    public void addVaultMedia(PluginCall call) {
+        try {
+            requireVault();
+            pickDocument(call, "*/*", call.getBoolean("move", false), "vaultMediaSelection");
+        } catch (Exception error) { call.reject(toolError(error)); }
+    }
+
+    @ActivityCallback
+    private void vaultMediaSelection(PluginCall call, ActivityResult result) {
+        Uri uri = selectedUri(call, result);
+        if (uri != null) toolsWorker.execute(() -> {
+            try {
+                requireVault();
+                String name = documentName(uri);
+                String mime = documentMime(uri, name);
+                if (!(mime.startsWith("image/") || mime.startsWith("video/") || mime.startsWith("audio/"))) {
+                    throw new java.io.IOException("Pilih foto, video, atau audio untuk brankas.");
+                }
+                try (java.io.InputStream input = openInput(uri)) {
+                    new PrivateMediaVault(getContext()).add(input, name, mime);
+                }
+                boolean moved = false;
+                if (call.getBoolean("move", false)) {
+                    try { moved = DocumentsContract.deleteDocument(getContext().getContentResolver(), uri); }
+                    catch (Exception ignored) { }
+                }
+                call.resolve(new JSObject().put("items", vaultItems()).put("moved", moved));
+            } catch (Exception error) { call.reject(toolError(error)); }
+        });
+    }
+
+    @PluginMethod
+    public void exportVaultMedia(PluginCall call) {
+        toolsWorker.execute(() -> {
+            try {
+                requireVault();
+                JSONObject metadata = new PrivateMediaVault(getContext()).metadata(call.getString("id", ""));
+                Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType(metadata.getString("mime"));
+                intent.putExtra(Intent.EXTRA_TITLE, metadata.getString("name"));
+                getActivity().runOnUiThread(() -> {
+                    try { startActivityForResult(call, intent, "vaultExportSelection"); }
+                    catch (ActivityNotFoundException error) { call.reject("Pemilih tujuan tidak tersedia."); }
+                });
+            } catch (Exception error) { call.reject(toolError(error)); }
+        });
+    }
+
+    @ActivityCallback
+    private void vaultExportSelection(PluginCall call, ActivityResult result) {
+        Uri uri = selectedUri(call, result);
+        if (uri != null) toolsWorker.execute(() -> {
+            try {
+                requireVault();
+                try (OutputStream output = getContext().getContentResolver().openOutputStream(uri, "w")) {
+                    if (output == null) throw new java.io.IOException("File tujuan tidak dapat dibuka.");
+                    new PrivateMediaVault(getContext()).export(call.getString("id", ""), output);
+                }
+                call.resolve();
+            } catch (Exception error) {
+                try { DocumentsContract.deleteDocument(getContext().getContentResolver(), uri); }
+                catch (Exception ignored) { }
+                call.reject(toolError(error));
+            }
+        });
+    }
+
+    @PluginMethod
+    public void deleteVaultMedia(PluginCall call) {
+        toolsWorker.execute(() -> {
+            try {
+                requireVault();
+                new PrivateMediaVault(getContext()).delete(call.getString("id", ""));
+                call.resolve(new JSObject().put("items", vaultItems()));
+            } catch (Exception error) { call.reject(toolError(error)); }
+        });
+    }
+
+    private void pickDocument(PluginCall call, String mime, boolean write, String callback) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType(mime);
+            if ("*/*".equals(mime)) {
+                String[] formats = callback.equals("toolSelection") ? new String[]{"video/*", "audio/*"}
+                        : callback.equals("statusFileSelection") ? new String[]{"video/*", "image/*"}
+                        : new String[]{"video/*", "image/*", "audio/*"};
+                intent.putExtra(Intent.EXTRA_MIME_TYPES, formats);
+            }
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | (write ? Intent.FLAG_GRANT_WRITE_URI_PERMISSION : 0));
+            startActivityForResult(call, intent, callback);
+        } catch (ActivityNotFoundException error) { call.reject("Pemilih file Android tidak tersedia."); }
+    }
+
+    private Uri selectedUri(PluginCall call, ActivityResult result) {
+        if (call == null) return null;
+        if (result == null || result.getResultCode() != android.app.Activity.RESULT_OK || result.getData() == null
+                || result.getData().getData() == null) {
+            call.reject("Pemilihan dibatalkan.");
+            return null;
+        }
+        return result.getData().getData();
+    }
+
+    private String documentName(Uri uri) {
+        try (android.database.Cursor cursor = getContext().getContentResolver().query(uri,
+                new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst() && cursor.getString(0) != null) return cursor.getString(0);
+        }
+        return "Media";
+    }
+
+    private String documentMime(Uri uri, String name) {
+        String mime = getContext().getContentResolver().getType(uri);
+        return mime == null || "application/octet-stream".equals(mime) ? mimeType(name) : mime;
+    }
+
+    private java.io.InputStream openInput(Uri uri) throws Exception {
+        java.io.InputStream input = getContext().getContentResolver().openInputStream(uri);
+        if (input == null) throw new java.io.IOException("File sumber tidak bisa dibuka.");
+        return input;
+    }
+
+    private static void copy(java.io.InputStream input, OutputStream output) throws java.io.IOException {
+        byte[] buffer = new byte[64 * 1024];
+        int size;
+        while ((size = input.read(buffer)) != -1) output.write(buffer, 0, size);
+    }
+
+    private static String mediaLabel(String mime) {
+        if (mime.startsWith("audio/")) return "Audio";
+        if (mime.startsWith("image/")) return "Pictures";
+        return "Video";
+    }
+
+    private static String toolError(Exception error) {
+        if (error instanceof java.io.IOException || error instanceof IllegalArgumentException) {
+            String message = error.getMessage();
+            if (message != null && !message.contains("/")) return message;
+        }
+        return "File tidak bisa diproses. Periksa izin, format, dan ruang penyimpanan.";
+    }
+
     private JSArray getItems() {
         try { return new JSArray(getContext().getSharedPreferences(PREFS, 0).getString(KEY_ITEMS, "[]")); }
         catch (Exception error) { return new JSArray(); }
     }
 
-    private void saveItem(JSObject item) {
+    private synchronized void saveItem(JSObject item) {
         JSArray items = getItems();
         items.put(item);
         getContext().getSharedPreferences(PREFS, 0).edit().putString(KEY_ITEMS, items.toString()).apply();

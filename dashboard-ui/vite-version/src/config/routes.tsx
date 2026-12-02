@@ -10,6 +10,9 @@ export const routes: RouteObject[] = [
   // The public app opens on the download form; the admin workspace is a separate gated route group.
   { path: "/", element: <Navigate to="/downloads" replace /> },
   { path: "/downloads", lazy: page(() => import("@/app/downloadtir/pages").then((module) => ({ default: module.DownloadsPage }))) },
+  { path: "/tools", lazy: page(() => import("@/app/downloadtir/tools-page")) },
+  { path: "/tools/:tool", lazy: page(() => import("@/app/downloadtir/tools-page")) },
+  { path: "/collection", lazy: page(() => import("@/app/downloadtir/local-collection").then((module) => ({ default: module.LocalCollectionPage }))) },
   { path: "*", element: <Navigate to="/downloads" replace /> },
   {
     element: <AdminGate />,

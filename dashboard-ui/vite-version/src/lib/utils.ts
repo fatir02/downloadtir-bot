@@ -21,3 +21,7 @@ export function getAppUrl(path: string): string {
   const cleanPath = path.startsWith("/") ? path : `/${path}`
   return basename + cleanPath
 }
+
+export function mediaSize(bytes: number) {
+  return new Intl.NumberFormat("id-ID", { maximumFractionDigits: 1 }).format(bytes / (1024 * 1024)) + " MB"
+}

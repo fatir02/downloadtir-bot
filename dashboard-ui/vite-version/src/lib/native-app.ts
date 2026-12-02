@@ -10,9 +10,26 @@ type NativeMedia = {
   size: number
   modified: number
   sourceUrl: string
+  storage?: string
 }
 
+type ToolMedia = { id: string; name: string; mime: string; path: string; size: number; duration: number }
+type VaultMedia = { id: string; name: string }
+type StatusMedia = { id: string; name: string; mime: string; modified: number }
+
 type DownloadTIRBridge = {
+  pickToolMedia(options: { videoOnly: boolean }): Promise<ToolMedia>
+  clearToolMedia(options: { id: string }): Promise<void>
+  processToolMedia(options: { id: string; operation: string; format: string; start: number; end: number; value: number }): Promise<{ item: NativeMedia; sourceSize: number }>
+  chooseStatusFolder(): Promise<{ items: StatusMedia[] }>
+  importStatus(): Promise<{ item: NativeMedia }>
+  saveStatusFile(options: { id: string }): Promise<{ item: NativeMedia }>
+  unlockVault(): Promise<{ items: VaultMedia[]; seconds: number }>
+  lockVault(): Promise<void>
+  addVaultMedia(options: { move: boolean }): Promise<{ items: VaultMedia[]; moved: boolean }>
+  exportVaultMedia(options: { id: string }): Promise<void>
+  deleteVaultMedia(options: { id: string }): Promise<{ items: VaultMedia[] }>
+
   prepareAudio(options: { url: string }): Promise<{ path: string }>
   findRecording(options: { query: string }): Promise<{ title: string; url: string }>
   preview(options: { url: string }): Promise<{ title: string; previewUrl: string; thumbnailUrl: string; sourceUrl: string; platform: string; mediaType?: string }>
@@ -31,4 +48,4 @@ type DownloadTIRBridge = {
 
 export const nativeApp = registerPlugin<DownloadTIRBridge>("DownloadTIR")
 export const isNativeApp = Capacitor.isNativePlatform()
-export type { NativeMedia }
+export type { NativeMedia, ToolMedia, VaultMedia, StatusMedia }
