@@ -1,0 +1,19 @@
+name: Upload verified DownloadTIR APK
+on: push
+permissions:
+  contents: write
+jobs:
+  upload:
+    if: github.repository == 'fatir02/downloadtir-bot' && github.ref == 'refs/heads/release-staging/downloadtir-v1.1.0'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify and upload the APK to the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' '036e4fac17f28167619cffbd38c90adfc251d88a6c970acb50cc121c668a4bde  DownloadTIR-1.1.0.apk' | sha256sum -c
+          gh release upload v1.1.0 ./DownloadTIR-1.1.0.apk -R "$GITHUB_REPOSITORY"
