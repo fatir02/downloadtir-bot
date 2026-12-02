@@ -9,7 +9,7 @@ final class MediaFileNames {
 
     static String fromTitle(String title, String fallback, String extension) {
         String clean = title.replaceAll("[\\p{Cntrl}\\\\/:*?\"<>|]", "_")
-                .replaceAll("(?U)\\s+", " ")
+                .replaceAll("[\\s\\p{Z}]+", " ")
                 .replaceAll("^[ .]+|[ .]+$", "");
         StringBuilder shortTitle = new StringBuilder();
         int bytes = 0;

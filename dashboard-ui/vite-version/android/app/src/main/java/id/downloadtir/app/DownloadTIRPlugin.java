@@ -63,6 +63,7 @@ public class DownloadTIRPlugin extends Plugin {
     private static final String KEY_ADMIN_SESSION = "adminSession";
     private static final String KEY_YTDLP_UPDATE = "ytdlpUpdatedAt";
     private static final String KEY_DRIVE_FOLDER = "driveFolderUri";
+    private static final String KEY_STATUS_FOLDER = "statusFolderUri";
 
     @Override
     public void load() {
@@ -615,7 +616,11 @@ public class DownloadTIRPlugin extends Plugin {
     public void chooseStatusFolder(PluginCall call) {
         try {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
-            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            String saved = getContext().getSharedPreferences(PREFS, 0).getString(KEY_STATUS_FOLDER, "");
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !saved.isEmpty()) {
+                intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse(saved));
+            }
             startActivityForResult(call, intent, "statusFolderSelection");
         } catch (ActivityNotFoundException error) { call.reject("Pemilih folder tidak tersedia."); }
     }
@@ -623,24 +628,39 @@ public class DownloadTIRPlugin extends Plugin {
     @ActivityCallback
     private void statusFolderSelection(PluginCall call, ActivityResult result) {
         Uri tree = selectedUri(call, result);
-        if (tree != null) toolsWorker.execute(() -> {
+        if (tree != null) {
             try {
-                statusFiles.clear();
-                String id = DocumentsContract.getTreeDocumentId(tree);
-                java.util.List<JSObject> files = findStatuses(tree, id, !id.endsWith(".Statuses"));
-                JSArray items = new JSArray();
-                files.sort((left, right) -> Long.compare(right.optLong("modified"), left.optLong("modified")));
-                for (JSObject file : files) items.put(file);
-                call.resolve(new JSObject().put("items", items));
-            } catch (Exception error) { call.reject("Folder status tidak bisa dibaca. Pilih folder Media atau .Statuses WhatsApp."); }
-        });
+                getContext().getContentResolver().takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                getContext().getSharedPreferences(PREFS, 0).edit().putString(KEY_STATUS_FOLDER, tree.toString()).apply();
+                toolsWorker.execute(() -> resolveStatusFiles(call, tree));
+            } catch (Exception error) { call.reject("Izin folder tidak bisa disimpan. Pilih folder Media WhatsApp lagi."); }
+        }
     }
 
-    private java.util.List<JSObject> findStatuses(Uri tree, String parent, boolean searchStatusFolder) throws Exception {
+    @PluginMethod
+    public void listStatusFiles(PluginCall call) {
+        String saved = getContext().getSharedPreferences(PREFS, 0).getString(KEY_STATUS_FOLDER, "");
+        if (saved.isEmpty()) { call.resolve(new JSObject().put("connected", false).put("items", new JSArray())); return; }
+        toolsWorker.execute(() -> resolveStatusFiles(call, Uri.parse(saved)));
+    }
+
+    private void resolveStatusFiles(PluginCall call, Uri tree) {
+        try {
+            statusFiles.clear();
+            java.util.List<JSObject> files = findStatuses(tree, DocumentsContract.getTreeDocumentId(tree), 0);
+            files.sort((left, right) -> Long.compare(right.optLong("modified"), left.optLong("modified")));
+            JSArray items = new JSArray();
+            for (JSObject file : files) items.put(file);
+            call.resolve(new JSObject().put("connected", true).put("items", items));
+        } catch (Exception error) { call.reject("Folder status tidak bisa dibaca. Pilih folder Media WhatsApp lagi."); }
+    }
+
+    private java.util.List<JSObject> findStatuses(Uri tree, String parent, int depth) throws Exception {
         String[] columns = {DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
                 DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_LAST_MODIFIED};
         Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parent);
         java.util.List<JSObject> items = new java.util.ArrayList<>();
+        boolean inStatuses = parent.toLowerCase(java.util.Locale.ROOT).endsWith(".statuses");
         try (android.database.Cursor rows = getContext().getContentResolver().query(children, columns, null, null, null)) {
             if (rows == null) throw new java.io.IOException("Folder tidak terbaca.");
             while (rows.moveToNext()) {
@@ -648,16 +668,79 @@ public class DownloadTIRPlugin extends Plugin {
                 String name = rows.getString(1);
                 String mime = rows.getString(2);
                 if (name == null || mime == null) continue;
-                if (searchStatusFolder && ".Statuses".equalsIgnoreCase(name) && DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
-                    return findStatuses(tree, id, false);
+                if (!inStatuses && depth < 3 && DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)
+                        && (".Statuses".equalsIgnoreCase(name) || "Media".equalsIgnoreCase(name)
+                        || "WhatsApp".equalsIgnoreCase(name) || "WhatsApp Business".equalsIgnoreCase(name))) {
+                    return findStatuses(tree, id, depth + 1);
                 }
-                if (searchStatusFolder || !(mime.startsWith("image/") || mime.startsWith("video/"))) continue;
+                if (!inStatuses || !(mime.startsWith("image/") || mime.startsWith("video/"))) continue;
                 String token = UUID.randomUUID().toString();
-                statusFiles.put(token, DocumentsContract.buildDocumentUriUsingTree(tree, id));
-                items.add(new JSObject().put("id", token).put("name", name).put("mime", mime).put("modified", rows.getLong(3)));
+                Uri document = DocumentsContract.buildDocumentUriUsingTree(tree, id);
+                statusFiles.put(token, document);
+                items.add(new JSObject().put("id", token).put("name", name).put("mime", mime)
+                        .put("modified", rows.getLong(3)).put("preview", statusThumbnail(document, mime)));
             }
         }
         return items;
+    }
+
+    private String statusThumbnail(Uri uri, String mime) {
+        android.graphics.Bitmap bitmap = null;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                try {
+                    bitmap = getContext().getContentResolver().loadThumbnail(uri, new android.util.Size(240, 240), null);
+                } catch (Exception ignored) { }
+            }
+            if (bitmap == null && mime.startsWith("image/")) {
+                android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
+                options.inJustDecodeBounds = true;
+                try (java.io.InputStream input = openInput(uri)) { android.graphics.BitmapFactory.decodeStream(input, null, options); }
+                options.inJustDecodeBounds = false;
+                options.inSampleSize = Math.max(1, Math.min(options.outWidth, options.outHeight) / 240);
+                try (java.io.InputStream input = openInput(uri)) { bitmap = android.graphics.BitmapFactory.decodeStream(input, null, options); }
+            }
+            if (bitmap == null && mime.startsWith("video/")) {
+                android.media.MediaMetadataRetriever video = new android.media.MediaMetadataRetriever();
+                try {
+                    video.setDataSource(getContext(), uri);
+                    bitmap = video.getFrameAtTime(0);
+                } finally { video.release(); }
+            }
+            if (bitmap == null) return "";
+            int width = bitmap.getWidth();
+            int height = bitmap.getHeight();
+            int scaledWidth = Math.max(1, Math.round(width * Math.min(1f, 240f / Math.max(width, height))));
+            int scaledHeight = Math.max(1, Math.round(height * Math.min(1f, 240f / Math.max(width, height))));
+            if (scaledWidth != width || scaledHeight != height) {
+                android.graphics.Bitmap smaller = android.graphics.Bitmap.createScaledBitmap(bitmap, scaledWidth, scaledHeight, true);
+                bitmap.recycle();
+                bitmap = smaller;
+            }
+            java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 72, bytes);
+            return "data:image/jpeg;base64," + android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP);
+        } catch (Exception error) {
+            return "";
+        } finally {
+            if (bitmap != null) bitmap.recycle();
+        }
+    }
+
+    @PluginMethod
+    public void openStatusFile(PluginCall call) {
+        toolsWorker.execute(() -> {
+            Uri uri = statusFiles.get(call.getString("id", ""));
+            if (uri == null) { call.reject("Status tidak ditemukan. Segarkan daftar lalu coba lagi."); return; }
+            String mime = documentMime(uri, documentName(uri));
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setDataAndType(uri, mime);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            getActivity().runOnUiThread(() -> {
+                try { getActivity().startActivity(intent); call.resolve(); }
+                catch (ActivityNotFoundException error) { call.reject("Tidak ada aplikasi untuk membuka status ini."); }
+            });
+        });
     }
 
     @PluginMethod

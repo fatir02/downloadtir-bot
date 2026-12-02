@@ -15,13 +15,15 @@ type NativeMedia = {
 
 type ToolMedia = { id: string; name: string; mime: string; path: string; size: number; duration: number }
 type VaultMedia = { id: string; name: string }
-type StatusMedia = { id: string; name: string; mime: string; modified: number }
+type StatusMedia = { id: string; name: string; mime: string; modified: number; preview: string }
 
 type DownloadTIRBridge = {
   pickToolMedia(options: { videoOnly: boolean }): Promise<ToolMedia>
   clearToolMedia(options: { id: string }): Promise<void>
   processToolMedia(options: { id: string; operation: string; format: string; start: number; end: number; value: number }): Promise<{ item: NativeMedia; sourceSize: number }>
-  chooseStatusFolder(): Promise<{ items: StatusMedia[] }>
+  chooseStatusFolder(): Promise<{ connected: boolean; items: StatusMedia[] }>
+  listStatusFiles(): Promise<{ connected: boolean; items: StatusMedia[] }>
+  openStatusFile(options: { id: string }): Promise<void>
   importStatus(): Promise<{ item: NativeMedia }>
   saveStatusFile(options: { id: string }): Promise<{ item: NativeMedia }>
   unlockVault(): Promise<{ items: VaultMedia[]; seconds: number }>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { Capacitor } from "@capacitor/core"
-import { ArrowLeft, ArrowRight, AudioLines, Clock, FileAudio, FileImage, FileVideo, Gauge, LockKeyhole, Scissors, Volume2 } from "lucide-react"
+import { ArrowLeft, ArrowRight, AudioLines, Clock, Download, FileAudio, FileImage, FileVideo, Gauge, LockKeyhole, Play, Scissors, Volume2 } from "lucide-react"
 import { Link, useParams } from "react-router-dom"
 import { BaseLayout } from "@/components/layouts/base-layout"
 import { Button } from "@/components/ui/button"
@@ -223,17 +223,31 @@ function Editor({ tool }: { tool: Tool }) {
 
 function StatusPanel() {
   const [items, setItems] = useState<StatusMedia[]>([])
+  const [filter, setFilter] = useState<"image" | "video">("image")
+  const [connected, setConnected] = useState(false)
   const [working, setWorking] = useState(false)
   const [message, setMessage] = useState("")
 
-  async function run(action: "folder" | "import" | "save", id = "") {
+  useEffect(() => {
+    let active = true
+    void nativeApp.listStatusFiles().then(result => {
+      if (active) {
+        setConnected(result.connected)
+        setItems(result.items)
+      }
+    }).catch(error => { if (active) setMessage(errorMessage(error)) })
+    return () => { active = false }
+  }, [])
+
+  async function run(action: "folder" | "refresh" | "import" | "save", id = "") {
     setWorking(true)
     setMessage("")
     try {
-      if (action === "folder") {
-        const result = await nativeApp.chooseStatusFolder()
+      if (action === "folder" || action === "refresh") {
+        const result = action === "folder" ? await nativeApp.chooseStatusFolder() : await nativeApp.listStatusFiles()
+        setConnected(result.connected)
         setItems(result.items)
-        if (!result.items.length) setMessage("Belum ada status yang bisa dibaca dari folder itu.")
+        if (!result.items.length) setMessage("Belum ada status di folder itu. Buka status di WhatsApp, lalu segarkan.")
       } else {
         const { item } = action === "import" ? await nativeApp.importStatus() : await nativeApp.saveStatusFile({ id })
         setMessage(`Tersimpan di Koleksi. ${item.name}`)
@@ -245,24 +259,39 @@ function StatusPanel() {
     }
   }
 
+  const photos = items.filter(item => item.mime.startsWith("image/"))
+  const videos = items.filter(item => item.mime.startsWith("video/"))
+  const visible = filter === "image" ? photos : videos
+
   return (
-    <Card className="max-w-2xl">
+    <Card>
       <CardContent className="space-y-4">
-        <p>Pilih folder Media atau .Statuses WhatsApp dari penyimpanan HP. Kalau folder status disembunyikan Android, kamu bisa memilih foto atau video yang sudah tersedia di HP.</p>
+        <p>Pilih folder <strong>Android / media / com.whatsapp / WhatsApp / Media</strong> dan izinkan akses. Untuk WhatsApp Business, pilih <strong>com.whatsapp.w4b / WhatsApp Business / Media</strong>. Izin folder tersimpan di HP ini.</p>
         <div className="flex flex-wrap gap-3">
           <Button disabled={working} onClick={() => void run("folder")}>Pilih folder status</Button>
+          {connected && <Button variant="outline" disabled={working} onClick={() => void run("refresh")}>Segarkan status</Button>}
           <Button variant="outline" disabled={working} onClick={() => void run("import")}>Pilih foto atau video</Button>
         </div>
         {message && <p role="status">{message}</p>}
-        <ul className="space-y-2">
-          {items.map(item => (
-            <li key={item.id} className="flex items-center gap-2 rounded border p-2">
-              <FileImage className="size-5 shrink-0" aria-hidden="true" />
-              <span className="min-w-0 flex-1 truncate">{item.name}</span>
-              <Button size="sm" disabled={working} onClick={() => void run("save", item.id)}>Simpan</Button>
-            </li>
-          ))}
-        </ul>
+        {connected && <>
+          <div className="flex gap-2 border-b pb-2" aria-label="Jenis status">
+            <Button variant={filter === "image" ? "default" : "ghost"} onClick={() => setFilter("image")}>Foto ({photos.length})</Button>
+            <Button variant={filter === "video" ? "default" : "ghost"} onClick={() => setFilter("video")}>Video ({videos.length})</Button>
+          </div>
+          {visible.length ? <div className="grid grid-cols-3 gap-2 sm:grid-cols-4" aria-label={`Status ${filter === "image" ? "foto" : "video"}`}>
+            {visible.map(item => (
+              <div key={item.id} className="relative aspect-square overflow-hidden rounded-xl bg-muted">
+                <button type="button" className="absolute inset-0 flex items-center justify-center" aria-label={`Buka ${item.name}`}
+                  onClick={() => void nativeApp.openStatusFile({ id: item.id }).catch(error => setMessage(errorMessage(error)))}>
+                  {item.preview ? <img src={item.preview} alt="" className="absolute inset-0 size-full object-cover" /> : <FileImage className="size-8 text-muted-foreground" />}
+                  {item.mime.startsWith("video/") && <span className="relative rounded-full bg-black/60 p-2 text-white"><Play className="size-5 fill-current" /></span>}
+                </button>
+                <button type="button" disabled={working} className="absolute bottom-1 right-1 rounded-full bg-white p-1.5 text-slate-900 shadow disabled:opacity-50"
+                  aria-label={`Simpan ${item.name}`} onClick={() => void run("save", item.id)}><Download className="size-4" /></button>
+              </div>
+            ))}
+          </div> : <p>Belum ada status {filter === "image" ? "foto" : "video"} di folder ini.</p>}
+        </>}
       </CardContent>
     </Card>
   )

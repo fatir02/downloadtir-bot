@@ -31,7 +31,7 @@ Unduhan dan pencarian memerlukan internet. Dukungan tautan dan pratinjau bisa be
 
 Di Android, buka tab **Alat** untuk memotong atau mengompres video, mengekstrak audio, memotong atau mengonversi audio, menyesuaikan volume, dan mengubah tempo. Pilih file dari HP, atur hasilnya, lalu simpan. Hasil edit muncul di **Koleksi** bersama unduhan lokal.
 
-- **Simpan status WhatsApp** menyalin foto atau video dari folder status yang diizinkan Android. Kamu juga bisa memilih file status yang sudah tersedia di HP.
+- **Simpan status WhatsApp** memakai pemilih folder Android untuk memberi izin ke `Android/media/com.whatsapp/WhatsApp/Media` (atau folder Media WhatsApp Business). Izin disimpan di HP; foto dan video dari `.Statuses` tampil dalam galeri pratinjau, dapat dibuka, disegarkan, dan disalin ke Koleksi. Kamu juga bisa memilih file yang sudah tersedia di HP.
 - **Brankas pribadi** menyimpan media terenkripsi dan memakai PIN, pola, sandi, atau biometrik yang didukung perangkat. Ekspor file penting sebelum menghapus aplikasi atau pindah HP.
 
 ### Penyimpanan dan fitur admin

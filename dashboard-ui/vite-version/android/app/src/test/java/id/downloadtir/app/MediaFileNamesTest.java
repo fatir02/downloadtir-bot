@@ -34,6 +34,7 @@ public class MediaFileNamesTest {
     @Test
     public void preservesShortTitlesAndUsesFallbackForBlankCaptions() {
         assertEquals("Video pendek.mp4", MediaFileNames.fromTitle("Video pendek", "TikTok Video", ".mp4"));
+        assertEquals("Status baru.jpg", MediaFileNames.fromTitle("Status\u00a0baru", "Status", ".jpg"));
         assertEquals("Taman _ Kota.mp4", MediaFileNames.fromTitle("Taman / Kota", "TikTok Video", ".mp4"));
         assertEquals("TikTok Video.mp4", MediaFileNames.fromTitle(" ... ", "TikTok Video", ".mp4"));
     }
