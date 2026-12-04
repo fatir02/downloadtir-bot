@@ -12,7 +12,7 @@ import { mediaSize } from "@/lib/utils"
 const toolGroups = [
   { label: "Video", tools: [
     { id: "trim-video", label: "Potong video", description: "Simpan bagian video sebagai MP4.", Icon: Scissors },
-    { id: "compress", label: "Kompres video", description: "Kurangi ukuran file dengan resolusi hingga 4K.", Icon: FileVideo },
+    { id: "compress", label: "Kompres & kualitas video", description: "Atur resolusi hingga 4K dan bandingkan hasilnya.", Icon: FileVideo },
   ] },
   { label: "Audio", tools: [
     { id: "extract", label: "Ekstrak audio", description: "Ambil suara dari video sebagai MP3 atau M4A.", Icon: AudioLines },
@@ -31,6 +31,15 @@ type Tool = (typeof toolGroups)[number]["tools"][number]
 
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : "Tidak bisa menyelesaikan proses."
+}
+
+function mediaPreviewSrc(path: string) {
+  const url = Capacitor.convertFileSrc(path)
+  const marker = "/_capacitor_file_/"
+  const start = url.indexOf(marker)
+  if (start < 0) return url
+  const prefix = url.slice(0, start + marker.length)
+  return prefix + url.slice(start + marker.length).split("/").map(encodeURIComponent).join("/")
 }
 
 export default function ToolsPage() {
@@ -75,12 +84,15 @@ function Editor({ tool }: { tool: Tool }) {
   const [normalize, setNormalize] = useState(false)
   const [working, setWorking] = useState(false)
   const [message, setMessage] = useState("")
+  const [preview, setPreview] = useState<ToolMedia>()
+  const [previewOptions, setPreviewOptions] = useState("")
   const [resultId, setResultId] = useState("")
   const active = useRef(true)
   const selection = useRef<string>("")
   const previewEnd = useRef<number | null>(null)
   const isTrim = tool.id === "trim-audio" || tool.id === "trim-video"
   const formats = tool.id === "extract" ? ["mp3", "m4a"] : tool.id === "convert" ? ["mp3", "m4a", "wav", "flac"] : []
+  const currentOptions = JSON.stringify([tool.id, format, start, end, value, normalize])
 
   useEffect(() => {
     active.current = true
@@ -104,6 +116,8 @@ function Editor({ tool }: { tool: Tool }) {
       setFile(media)
       setStart("0")
       setEnd(media.duration > 0 ? String(media.duration) : "")
+      setPreview(undefined)
+      setPreviewOptions("")
       setResultId("")
       setMessage("")
     } catch (error) {
@@ -120,6 +134,8 @@ function Editor({ tool }: { tool: Tool }) {
       setMessage("Masukkan waktu mulai dan selesai yang berada dalam durasi media.")
       return
     }
+    setPreview(undefined)
+    setPreviewOptions("")
     setResultId("")
     setWorking(true)
     setMessage("Memproses media di HP…")
@@ -128,10 +144,39 @@ function Editor({ tool }: { tool: Tool }) {
         id: file.id, operation: normalize ? "normalize" : tool.id, format,
         start: Number(start), end: Number(end), value: Number(value),
       })
+      setPreview(result.preview)
+      setPreviewOptions(currentOptions)
+      setMessage(`Bandingkan dengan media asli. Ukuran awal ${mediaSize(result.sourceSize)}, hasil ${mediaSize(result.preview.size)}. Hasil belum disimpan.`)
+    } catch (error) {
+      setMessage(errorMessage(error))
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  async function savePreview() {
+    if (!preview || previewOptions !== currentOptions) return
+    setWorking(true)
+    setMessage("Menyimpan hasil ke HP…")
+    try {
+      const result = await nativeApp.saveProcessedToolMedia({ id: preview.id })
       setResultId(result.item.id)
-      setMessage(tool.id === "compress"
-        ? `Ukuran awal ${mediaSize(result.sourceSize)}. Hasil ${mediaSize(result.item.size)}.`
-        : `Tersimpan di Koleksi. ${result.item.name}`)
+      setMessage(`Tersimpan di Koleksi HP: ${result.item.name}`)
+    } catch (error) {
+      setMessage(errorMessage(error))
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  async function discardPreview() {
+    if (!preview) return
+    setWorking(true)
+    try {
+      await nativeApp.discardProcessedToolMedia({ id: preview.id })
+      setPreview(undefined)
+      setPreviewOptions("")
+      setMessage(resultId ? "Pratinjau ditutup. File yang disimpan tetap ada di Koleksi HP." : "Pratinjau dibuang. File asli tetap ada.")
     } catch (error) {
       setMessage(errorMessage(error))
     } finally {
@@ -173,12 +218,26 @@ function Editor({ tool }: { tool: Tool }) {
         <form className="space-y-5" onSubmit={event => void process(event)}>
           <Button type="button" variant="outline" disabled={working} onClick={() => void pick()}>Pilih file dari HP</Button>
           {file && <>
-            <p className="break-all font-bold">{file.name} <span className="text-muted-foreground">· {mediaSize(file.size)}</span></p>
-            {file.mime.startsWith("video/") ? (
-              <video key={file.id} className="max-h-72 w-full rounded-md bg-black" controls playsInline preload="metadata" onTimeUpdate={stopPreview} src={Capacitor.convertFileSrc(file.path)} />
-            ) : (
-              <audio key={file.id} className="w-full" controls preload="metadata" onTimeUpdate={stopPreview} src={Capacitor.convertFileSrc(file.path)} />
-            )}
+            <div className={preview ? "grid gap-4 md:grid-cols-2" : "space-y-2"}>
+              <section className="min-w-0 space-y-2">
+                <h2 className="font-bold">Media asli</h2>
+                <p className="break-all text-sm">{file.name} · {mediaSize(file.size)}</p>
+                {file.mime.startsWith("video/") ? (
+                  <video key={file.id} className="max-h-72 w-full rounded-md bg-black" controls playsInline preload="metadata" onTimeUpdate={stopPreview} src={mediaPreviewSrc(file.path)} />
+                ) : (
+                  <audio key={file.id} className="w-full" controls preload="metadata" onTimeUpdate={stopPreview} src={mediaPreviewSrc(file.path)} />
+                )}
+              </section>
+              {preview && <section className="min-w-0 space-y-2 rounded-lg border p-3">
+                <h2 className="font-bold">Hasil pratinjau</h2>
+                <p className="break-all text-sm">{preview.name} · {mediaSize(preview.size)}</p>
+                {preview.mime.startsWith("video/") ? (
+                  <video key={preview.id} className="max-h-72 w-full rounded-md bg-black" controls playsInline preload="metadata" src={mediaPreviewSrc(preview.path)} />
+                ) : (
+                  <audio key={preview.id} className="w-full" controls preload="metadata" src={mediaPreviewSrc(preview.path)} />
+                )}
+              </section>}
+            </div>
             {isTrim && <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
                 <label htmlFor="clip-start">Mulai (detik)</label>
@@ -197,10 +256,11 @@ function Editor({ tool }: { tool: Tool }) {
                 {formats.map(option => <option key={option} value={option}>{option.toUpperCase()}</option>)}
               </select>
             </label>}
-            {tool.id === "compress" && <label className="grid gap-2">Tinggi video maksimum
+            {tool.id === "compress" && <label className="grid gap-2">Resolusi hasil
               <select className="min-h-11 border px-3" value={value} onChange={event => setValue(event.target.value)}>
-                {[480, 720, 1080, 1440, 2160].map(option => <option key={option} value={option}>{option === 2160 ? "4K (2160p)" : `${option}p`}</option>)}
+                {[480, 720, 1080, 1440, 2160].map(option => <option key={option} value={option}>{option === 2160 ? "4K kualitas tinggi (2160p)" : `${option}p`}</option>)}
               </select>
+              {value === "2160" && <span className="text-sm text-muted-foreground">Mode 4K menaikkan resolusi dan kualitas. Ukuran file bisa bertambah, tetapi detail yang tidak ada pada video asli tidak dapat dipulihkan.</span>}
             </label>}
             {tool.id === "volume" && <div className="space-y-3">
               <label className="flex items-center gap-2"><input type="checkbox" checked={normalize} onChange={event => setNormalize(event.target.checked)} /> Normalisasi volume otomatis</label>
@@ -216,7 +276,12 @@ function Editor({ tool }: { tool: Tool }) {
                 {[0.2, 0.5, 1, 1.5, 2, 3, 5].map(option => <Button key={option} type="button" size="sm" variant={value === String(option) ? "default" : "outline"} onClick={() => setValue(String(option))}>{String(option).replace(".", ",")}×</Button>)}
               </div>
             </div>}
-            <Button type="submit" disabled={working}>{working ? "Memproses…" : "Proses & simpan"}</Button>
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" disabled={working}>{working ? "Memproses…" : preview ? "Proses ulang & lihat hasil" : "Proses & lihat hasil"}</Button>
+              {preview && !resultId && <Button type="button" disabled={working || previewOptions !== currentOptions} onClick={() => void savePreview()}>Simpan hasil ke HP</Button>}
+              {preview && <Button type="button" variant="outline" disabled={working} onClick={() => void discardPreview()}>{resultId ? "Tutup pratinjau" : "Buang hasil"}</Button>}
+            </div>
+            {preview && previewOptions !== currentOptions && <p className="text-sm">Pengaturan berubah. Proses ulang untuk menyimpan hasil baru.</p>}
           </>}
           {message && <p className="break-words" role="status">{message}</p>}
           {resultId && <Button variant="outline" type="button" onClick={() => void nativeApp.openMedia({ id: resultId }).catch(error => setMessage(errorMessage(error)))}>Buka hasil</Button>}

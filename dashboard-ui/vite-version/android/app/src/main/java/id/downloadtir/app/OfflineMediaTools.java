@@ -51,7 +51,12 @@ final class OfflineMediaTools {
                 if (value != 480 && value != 720 && value != 1080 && value != 1440 && value != 2160) {
                     throw new IllegalArgumentException("Pilih resolusi 480p hingga 4K (2160p).");
                 }
-                Collections.addAll(options, "-vf", "scale=-2:trunc(min(ih\\," + (int) value + ")/2)*2", "-crf", "30", "-b:a", "96k");
+                if (value == 2160) {
+                    Collections.addAll(options, "-vf", "scale=if(gte(iw\\,ih)\\,3840\\,2160):if(gte(iw\\,ih)\\,2160\\,3840):force_original_aspect_ratio=decrease:force_divisible_by=2",
+                            "-crf", "18", "-b:a", "192k");
+                } else {
+                    Collections.addAll(options, "-vf", "scale=-2:trunc(min(ih\\," + (int) value + ")/2)*2", "-crf", "30", "-b:a", "96k");
+                }
             } else {
                 Collections.addAll(options, "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-crf", "21", "-b:a", "128k");
             }

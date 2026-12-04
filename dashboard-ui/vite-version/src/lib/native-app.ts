@@ -20,7 +20,9 @@ type StatusMedia = { id: string; name: string; mime: string; modified: number; p
 type DownloadTIRBridge = {
   pickToolMedia(options: { videoOnly: boolean }): Promise<ToolMedia>
   clearToolMedia(options: { id: string }): Promise<void>
-  processToolMedia(options: { id: string; operation: string; format: string; start: number; end: number; value: number }): Promise<{ item: NativeMedia; sourceSize: number }>
+  processToolMedia(options: { id: string; operation: string; format: string; start: number; end: number; value: number }): Promise<{ preview: ToolMedia; sourceSize: number }>
+  saveProcessedToolMedia(options: { id: string }): Promise<{ item: NativeMedia }>
+  discardProcessedToolMedia(options: { id: string }): Promise<void>
   chooseStatusFolder(): Promise<{ connected: boolean; items: StatusMedia[] }>
   listStatusFiles(): Promise<{ connected: boolean; items: StatusMedia[] }>
   openStatusFile(options: { id: string }): Promise<void>

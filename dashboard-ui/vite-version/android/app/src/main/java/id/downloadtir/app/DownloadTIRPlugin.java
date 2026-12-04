@@ -54,6 +54,9 @@ public class DownloadTIRPlugin extends Plugin {
     private File toolInput;
     private String toolInputName;
     private String toolInputId;
+    private File toolPreview;
+    private String toolPreviewId;
+    private boolean toolPreviewSaved;
     private volatile long vaultUntil;
     private final ExecutorService authWorker = Executors.newSingleThreadExecutor();
     private static final String PREFS = "downloadtir.media";
@@ -582,6 +585,7 @@ public class DownloadTIRPlugin extends Plugin {
                 } catch (Exception ignored) {
                     // FFmpeg can decode formats that the Android metadata reader does not support.
                 }
+                clearToolPreview();
                 clearToolInput();
                 toolInput = staged;
                 toolInputName = name;
@@ -598,7 +602,10 @@ public class DownloadTIRPlugin extends Plugin {
     @PluginMethod
     public void clearToolMedia(PluginCall call) {
         toolsWorker.execute(() -> {
-            if (call.getString("id", "").equals(toolInputId)) clearToolInput();
+            if (call.getString("id", "").equals(toolInputId)) {
+                clearToolPreview();
+                clearToolInput();
+            }
             call.resolve();
         });
     }
@@ -622,16 +629,32 @@ public class DownloadTIRPlugin extends Plugin {
         toolInputName = null;
     }
 
+    private void clearToolPreview() {
+        if (toolPreview != null) {
+            File directory = toolPreview.getParentFile();
+            toolPreview.delete();
+            if (directory != null) {
+                new File(directory, "ffmpeg.log").delete();
+                directory.delete();
+            }
+        }
+        toolPreview = null;
+        toolPreviewId = null;
+        toolPreviewSaved = false;
+    }
+
     @PluginMethod
     public void processToolMedia(PluginCall call) {
         toolsWorker.execute(() -> {
             File directory = null;
             File output = null;
             File log = null;
+            boolean ready = false;
             try {
                 if (toolInput == null || !call.getString("id", "").equals(toolInputId)) {
                     throw new java.io.IOException("Pilih file media lagi.");
                 }
+                clearToolPreview();
                 String operation = call.getString("operation", "");
                 String format = call.getString("format", "");
                 String extension = OfflineMediaTools.extension(operation, format);
@@ -643,20 +666,50 @@ public class DownloadTIRPlugin extends Plugin {
                 output = new File(directory, MediaFileNames.fromTitle(stem + " - " + toolSuffix(operation), "Media", "." + extension));
                 log = new File(directory, "ffmpeg.log");
                 OfflineMediaTools.run(getContext(), toolInput, output, options, log);
-                if ("compress".equals(operation) && output.length() >= toolInput.length()) {
-                    throw new java.io.IOException("Hasilnya tidak lebih kecil. Coba resolusi yang lebih rendah.");
-                }
-                long sourceSize = toolInput.length();
-                JSObject item = saveToolOutput(output, "Alat");
-                saveItem(item);
-                call.resolve(new JSObject().put("item", item).put("sourceSize", sourceSize));
+                toolPreview = output;
+                toolPreviewId = UUID.randomUUID().toString();
+                toolPreviewSaved = false;
+                ready = true;
+                call.resolve(new JSObject().put("preview", new JSObject()
+                        .put("id", toolPreviewId).put("name", output.getName())
+                        .put("mime", mimeType(output.getName())).put("path", output.getPath())
+                        .put("size", output.length()).put("duration", 0))
+                        .put("sourceSize", toolInput.length()));
             } catch (Exception error) {
                 call.reject(toolError(error));
             } finally {
-                if (output != null) output.delete();
                 if (log != null) log.delete();
-                if (directory != null) directory.delete();
+                if (!ready) {
+                    if (output != null) output.delete();
+                    if (directory != null) directory.delete();
+                }
             }
+        });
+    }
+
+    @PluginMethod
+    public void saveProcessedToolMedia(PluginCall call) {
+        toolsWorker.execute(() -> {
+            try {
+                if (toolPreview == null || !call.getString("id", "").equals(toolPreviewId)) {
+                    throw new java.io.IOException("Pratinjau sudah tidak tersedia. Proses media lagi.");
+                }
+                if (toolPreviewSaved) throw new java.io.IOException("Hasil ini sudah disimpan.");
+                JSObject item = saveToolOutput(toolPreview, "Alat");
+                saveItem(item);
+                toolPreviewSaved = true;
+                call.resolve(new JSObject().put("item", item));
+            } catch (Exception error) {
+                call.reject(toolError(error));
+            }
+        });
+    }
+
+    @PluginMethod
+    public void discardProcessedToolMedia(PluginCall call) {
+        toolsWorker.execute(() -> {
+            if (toolPreview != null && call.getString("id", "").equals(toolPreviewId)) clearToolPreview();
+            call.resolve();
         });
     }
 
