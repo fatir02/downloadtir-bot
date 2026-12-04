@@ -463,6 +463,91 @@ public class DownloadTIRPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void getCollectionThumbnail(PluginCall call) {
+        toolsWorker.execute(() -> {
+            android.graphics.Bitmap bitmap = null;
+            try {
+                JSONObject item = collectionItem(call);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && "Video".equals(item.optString("mediaType"))) {
+                    Uri source = Uri.parse(item.getString("uri"));
+                    bitmap = getContext().getContentResolver().loadThumbnail(source, new android.util.Size(240, 136), null);
+                    java.io.ByteArrayOutputStream data = new java.io.ByteArrayOutputStream();
+                    if (bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 75, data)) {
+                        String encoded = android.util.Base64.encodeToString(data.toByteArray(), android.util.Base64.NO_WRAP);
+                        call.resolve(new JSObject().put("thumbnail", "data:image/jpeg;base64," + encoded));
+                        return;
+                    }
+                }
+            } catch (Exception ignored) {
+                // The file may have been moved or the provider may not offer thumbnails.
+            } finally {
+                if (bitmap != null) bitmap.recycle();
+            }
+            call.resolve(new JSObject());
+        });
+    }
+
+    @PluginMethod
+    public void saveCollectionCopy(PluginCall call) {
+        try {
+            JSONObject item = collectionItem(call);
+            Uri source = Uri.parse(item.getString("uri"));
+            // Verify that the input is still present before creating an output document.
+            toolsWorker.execute(() -> {
+                try (java.io.InputStream input = openInput(source)) {
+                    String name = item.getString("name");
+                    Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    intent.setType(item.optString("mimeType", "application/octet-stream"));
+                    int dot = name.lastIndexOf('.');
+                    String extension = dot > 0 && name.substring(dot).matches("\\.[a-zA-Z0-9]{1,12}") ? name.substring(dot) : "";
+                    String stem = extension.isEmpty() ? name : name.substring(0, dot);
+                    intent.putExtra(Intent.EXTRA_TITLE, MediaFileNames.fromTitle(stem, "Media", extension));
+                    getActivity().runOnUiThread(() -> {
+                        try { startActivityForResult(call, intent, "collectionCopySelection"); }
+                        catch (ActivityNotFoundException error) { call.reject("Pemilih tujuan tidak tersedia."); }
+                    });
+                } catch (Exception error) {
+                    call.reject("File asli tidak ditemukan. Jika masih ada tautannya, gunakan Unduh lagi.");
+                }
+            });
+        } catch (Exception error) {
+            call.reject("File tidak ditemukan di Koleksi HP.");
+        }
+    }
+
+    @ActivityCallback
+    private void collectionCopySelection(PluginCall call, ActivityResult result) {
+        Uri destination = selectedUri(call, result);
+        if (destination == null) return;
+        toolsWorker.execute(() -> {
+            try {
+                JSONObject item = collectionItem(call);
+                Uri source = Uri.parse(item.getString("uri"));
+                if (source.equals(destination)) throw new java.io.IOException("Pilih tujuan yang berbeda dari file asli.");
+                try (java.io.InputStream input = openInput(source);
+                     OutputStream out = getContext().getContentResolver().openOutputStream(destination, "w")) {
+                    if (out == null) throw new java.io.IOException("File tujuan tidak dapat dibuka.");
+                    copy(input, out);
+                }
+                call.resolve(new JSObject().put("name", item.getString("name")));
+            } catch (Exception error) {
+                call.reject("Salinan gagal disimpan. Periksa ruang penyimpanan dan lokasi yang dipilih.");
+            }
+        });
+    }
+
+    private JSONObject collectionItem(PluginCall call) throws java.io.IOException {
+        String id = call.getString("id", "");
+        JSArray items = getItems();
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item != null && id.equals(item.optString("id")) && !"Google Drive".equals(item.optString("storage"))) return item;
+        }
+        throw new java.io.IOException("File tidak ditemukan di Koleksi HP.");
+    }
+
+    @PluginMethod
     public void pickToolMedia(PluginCall call) {
         pickDocument(call, call.getBoolean("videoOnly", false) ? "video/*" : "*/*", false, "toolSelection");
     }

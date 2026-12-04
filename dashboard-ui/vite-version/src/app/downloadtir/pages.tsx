@@ -2,6 +2,7 @@ import { identifySong } from "@/lib/identify-song"
 import { SongPlayer } from "./song-player"
 import { Capacitor, CapacitorHttp } from "@capacitor/core"
 import { useEffect, useRef, useState } from "react"
+import { useLocation } from "react-router-dom"
 
 import { Activity, Battery, Camera, CloudDownload, Clock3, Download, Eye, EyeOff, FileAudio, FileVideo, FolderOpen, HardDrive, History, LaptopMinimal, Link2, LoaderCircle, LockKeyhole, Monitor, Music2, Play, RefreshCw, Search, Smartphone, Trash2, UsersRound, Video, Volume2, VolumeX, Wifi } from "lucide-react"
 
@@ -205,9 +206,9 @@ function SongFinderCard({ match, disabled }: { match: (q:string)=>void; disabled
 }
 
 export function DownloadsPage() {
-
-  const [url, setUrl] = useState("")
-  const [mode, setMode] = useState("audio")
+  const { state } = useLocation()
+  const [url, setUrl] = useState(() => typeof state?.sourceUrl === "string" ? state.sourceUrl : "")
+  const [mode, setMode] = useState(() => state?.mode === "video" ? "video" : "audio")
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState("")
   const [adminAuthenticated, setAdminAuthenticated] = useState(false)

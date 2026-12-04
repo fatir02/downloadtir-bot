@@ -427,10 +427,23 @@ h3 { font-size: 11px; line-height: 1.8; }
   .arcade-screen { animation: none; }
   [data-slot="button"] { transition: none !important; }
 }
+.arcade-native-layout {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+.arcade-native-content {
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 .arcade-public-nav {
-  position: fixed;
-  inset: auto 0 0;
-  z-index: 20;
+  min-width: 0;
   padding: .55rem .75rem max(.55rem, env(safe-area-inset-bottom));
   border-top: 3px solid var(--arcade-ink);
   background: var(--card);

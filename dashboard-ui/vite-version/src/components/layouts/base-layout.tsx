@@ -48,7 +48,32 @@ export function BaseLayout({ children, title, description, publicMode = false }:
   }, [])
 
   if (publicMode) {
-    return <div className={isNativeApp ? "min-h-screen bg-background pb-23 text-foreground" : "min-h-screen bg-background text-foreground"}><header className="border-b-2 border-foreground bg-card"><div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3 lg:px-6"><div className="grid size-10 place-items-center rounded-xl bg-primary text-primary-foreground"><Logo size={27} /></div><div><p className="font-bold">DownloadTIR</p><p className="text-xs text-muted-foreground">Unduh media</p></div><div className="ml-auto flex items-center gap-2"><ModeToggle variant="ghost"/><Link to="/dashboard" aria-label="Masuk admin" title="Masuk admin" className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] text-muted-foreground/60 transition-colors hover:bg-muted hover:text-foreground"><LockKeyhole className="size-3"/><span>Admin</span></Link></div></div></header><main className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-6 lg:px-6 lg:py-10">{title ? <div><h1 className="text-2xl font-bold tracking-tight">{title}</h1>{description ? <p className="mt-1 text-muted-foreground">{description}</p> : null}</div> : null}{children}</main>{isNativeApp && <PublicNavigation />}</div>
+    return (
+      <div className={isNativeApp ? "arcade-native-layout bg-background text-foreground" : "min-h-screen bg-background text-foreground"}>
+        <header className="border-b-2 border-foreground bg-card">
+          <div className="mx-auto flex min-w-0 max-w-6xl items-center gap-3 px-4 py-3 lg:px-6">
+            <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground"><Logo size={27} /></div>
+            <div className="min-w-0"><p className="truncate font-bold">DownloadTIR</p><p className="text-xs text-muted-foreground">Unduh media</p></div>
+            <div className="ml-auto flex shrink-0 items-center gap-2">
+              <ModeToggle variant="ghost" />
+              <Link to="/dashboard" aria-label="Masuk admin" title="Masuk admin" className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] text-muted-foreground/60 transition-colors hover:bg-muted hover:text-foreground">
+                <LockKeyhole className="size-3" /><span>Admin</span>
+              </Link>
+            </div>
+          </div>
+        </header>
+        <main className={isNativeApp ? "arcade-native-content" : undefined}>
+          <div className="mx-auto flex w-full min-w-0 max-w-6xl flex-col gap-5 px-4 py-6 lg:px-6 lg:py-10">
+            {title && <div>
+              <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
+              {description && <p className="mt-1 text-muted-foreground">{description}</p>}
+            </div>}
+            {children}
+          </div>
+        </main>
+        {isNativeApp && <PublicNavigation />}
+      </div>
+    )
   }
 
   return (

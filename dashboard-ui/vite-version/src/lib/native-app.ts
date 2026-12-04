@@ -40,6 +40,8 @@ type DownloadTIRBridge = {
   listMedia(): Promise<{ items: NativeMedia[]; history: NativeMedia[] }>
   appStatus(): Promise<{ downloads: number; size_mb: number; free_gb: number; battery: string; network: string; storage: Record<string, { count: number; size_mb: number }> }>
   deleteMedia(options: { id: string }): Promise<void>
+  getCollectionThumbnail(options: { id: string }): Promise<{ thumbnail?: string }>
+  saveCollectionCopy(options: { id: string }): Promise<{ name: string }>
   openMedia(options: { id: string }): Promise<void>
   adminState(): Promise<{ configured: boolean; authenticated: boolean; driveFolderConfigured: boolean }>
   chooseDriveFolder(): Promise<{ uri: string; name: string }>
