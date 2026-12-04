@@ -12,7 +12,7 @@ import { mediaSize } from "@/lib/utils"
 const toolGroups = [
   { label: "Video", tools: [
     { id: "trim-video", label: "Potong video", description: "Simpan bagian video sebagai MP4.", Icon: Scissors },
-    { id: "compress", label: "Kompres video", description: "Kurangi ukuran file dengan memilih resolusi.", Icon: FileVideo },
+    { id: "compress", label: "Kompres video", description: "Kurangi ukuran file dengan resolusi hingga 4K.", Icon: FileVideo },
   ] },
   { label: "Audio", tools: [
     { id: "extract", label: "Ekstrak audio", description: "Ambil suara dari video sebagai MP3 atau M4A.", Icon: AudioLines },
@@ -199,7 +199,7 @@ function Editor({ tool }: { tool: Tool }) {
             </label>}
             {tool.id === "compress" && <label className="grid gap-2">Tinggi video maksimum
               <select className="min-h-11 border px-3" value={value} onChange={event => setValue(event.target.value)}>
-                {[480, 720, 1080].map(option => <option key={option} value={option}>{option} piksel</option>)}
+                {[480, 720, 1080, 1440, 2160].map(option => <option key={option} value={option}>{option === 2160 ? "4K (2160p)" : `${option}p`}</option>)}
               </select>
             </label>}
             {tool.id === "volume" && <div className="space-y-3">
@@ -208,9 +208,14 @@ function Editor({ tool }: { tool: Tool }) {
                 <Input type="number" required min="-18" max="12" step="0.5" value={value} onChange={event => setValue(event.target.value)} />
               </label>}
             </div>}
-            {tool.id === "speed" && <label className="grid gap-2">Kecepatan (0,5–2×)
-              <Input type="number" required min="0.5" max="2" step="0.05" value={value} onChange={event => setValue(event.target.value)} />
-            </label>}
+            {tool.id === "speed" && <div className="space-y-2">
+              <label className="grid gap-2">Kecepatan (0,2–5×)
+                <Input type="number" required min="0.2" max="5" step="0.05" value={value} onChange={event => setValue(event.target.value)} />
+              </label>
+              <div className="flex flex-wrap gap-2" aria-label="Pilihan kecepatan">
+                {[0.2, 0.5, 1, 1.5, 2, 3, 5].map(option => <Button key={option} type="button" size="sm" variant={value === String(option) ? "default" : "outline"} onClick={() => setValue(String(option))}>{String(option).replace(".", ",")}×</Button>)}
+              </div>
+            </div>}
             <Button type="submit" disabled={working}>{working ? "Memproses…" : "Proses & simpan"}</Button>
           </>}
           {message && <p className="break-words" role="status">{message}</p>}

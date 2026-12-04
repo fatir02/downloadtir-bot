@@ -156,7 +156,7 @@ function SongFinderCard({ match, disabled }: { match: (q:string)=>void; disabled
     const session = new AbortController()
     listener.current = session
     setListening(true)
-    setMessage("Mendengarkan musik selama 8 detik...")
+    setMessage("Mendengarkan musik...")
     try {
       const title = await identifySong(session.signal, () => setMessage("Mencocokkan sidik audio..."))
       setMessage("Lagu dikenali: " + title)
